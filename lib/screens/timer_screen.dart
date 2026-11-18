@@ -17,6 +17,7 @@ class TimerScreen extends StatelessWidget {
     final theme = Theme.of(context);
     final selected = controller.selectedCategory;
     final isIdle = controller.phase == TimerPhase.idle;
+    final canSetMinutes = isIdle && !controller.countUp;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -35,14 +36,15 @@ class TimerScreen extends StatelessWidget {
           const SizedBox(height: 12),
           Center(
             child: Semantics(
-              label: '计时圆环，${controller.remainingSeconds} 秒',
-              hint: isIdle ? '沿圆环拖动可设置 1 到 60 分钟' : null,
+              label:
+                  '${controller.countUp ? '正计时' : '计时圆环'}，${controller.timerSeconds} 秒',
+              hint: canSetMinutes ? '沿圆环拖动可设置 1 到 60 分钟' : null,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onPanStart: isIdle
+                onPanStart: canSetMinutes
                     ? (details) => _setMinutes(details.localPosition)
                     : null,
-                onPanUpdate: isIdle
+                onPanUpdate: canSetMinutes
                     ? (details) => _setMinutes(details.localPosition)
                     : null,
                 child: SizedBox.square(
@@ -64,7 +66,8 @@ class TimerScreen extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
-                            formatClock(controller.remainingSeconds),
+                            formatClock(controller.timerSeconds),
+                            key: const Key('timer-clock'),
                             style: theme.textTheme.displaySmall?.copyWith(
                               fontSize: 42,
                               height: 1,
@@ -75,17 +78,19 @@ class TimerScreen extends StatelessWidget {
                           if (!isIdle) ...[
                             const SizedBox(height: 8),
                             Text(
-                              switch (controller.phase) {
-                                TimerPhase.idle => '',
-                                TimerPhase.running =>
-                                  '第 ${controller.currentGroup}/${controller.groupCount} 组 · '
-                                      '第 ${controller.currentCycle}/${controller.cycleCount} 轮 · 专注中',
-                                TimerPhase.interval =>
-                                  '第 ${controller.currentGroup} 组 · '
-                                      '第 ${controller.currentCycle} 轮完成 · 休息中',
-                                TimerPhase.longInterval =>
-                                  '第 ${controller.currentGroup}/${controller.groupCount} 组完成 · 长休息',
-                              },
+                              controller.countUp
+                                  ? '正计时 · 专注中'
+                                  : switch (controller.phase) {
+                                      TimerPhase.idle => '',
+                                      TimerPhase.running =>
+                                        '第 ${controller.currentGroup}/${controller.groupCount} 组 · '
+                                            '第 ${controller.currentCycle}/${controller.cycleCount} 轮 · 专注中',
+                                      TimerPhase.interval =>
+                                        '第 ${controller.currentGroup} 组 · '
+                                            '第 ${controller.currentCycle} 轮完成 · 休息中',
+                                      TimerPhase.longInterval =>
+                                        '第 ${controller.currentGroup}/${controller.groupCount} 组完成 · 长休息',
+                                    },
                               textAlign: TextAlign.center,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
@@ -114,6 +119,32 @@ class TimerScreen extends StatelessWidget {
                               visualDensity: VisualDensity.compact,
                             ),
                           ),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: isIdle
+                                ? () =>
+                                      controller.setCountUp(!controller.countUp)
+                                : null,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text(
+                                  '正计时',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                                Semantics(
+                                  label: '正计时',
+                                  child: Switch(
+                                    key: const Key('timer-count-up-switch'),
+                                    value: controller.countUp,
+                                    onChanged: isIdle
+                                        ? controller.setCountUp
+                                        : null,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                           if (defaultTargetPlatform == TargetPlatform.android)
                             SizedBox(
                               height: 28,
@@ -125,8 +156,8 @@ class TimerScreen extends StatelessWidget {
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Text(
-                                      '悬浮倒计时',
+                                    Text(
+                                      controller.countUp ? '悬浮正计时' : '悬浮倒计时',
                                       style: TextStyle(fontSize: 12),
                                     ),
                                     Transform.scale(
@@ -167,7 +198,7 @@ class TimerScreen extends StatelessWidget {
                           label: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
-                              '${entry.$2.name} ${entry.$2.minutes}分',
+                              '${entry.$2.name} ${entry.$2.countUp ? '正计时' : '${entry.$2.minutes}分'}',
                             ),
                           ),
                           labelPadding: const EdgeInsets.symmetric(
@@ -187,7 +218,10 @@ class TimerScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            _CycleSettings(controller: controller),
+            if (controller.countUp)
+              const Center(child: Text('正计时不限时，结束时保存，不自动进入休息。'))
+            else
+              _CycleSettings(controller: controller),
           ],
         ],
       ),

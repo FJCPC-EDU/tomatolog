@@ -78,7 +78,6 @@ class _WebDavSettingsSectionState extends State<WebDavSettingsSection> {
   Future<void> _run<T>(
     Future<T> Function() action, {
     String? successMessage,
-    bool Function(T result)? succeeded,
     String? cancelledMessage,
   }) async {
     if (_busy) return;
@@ -86,7 +85,7 @@ class _WebDavSettingsSectionState extends State<WebDavSettingsSection> {
     try {
       final result = await action();
       if (!mounted) return;
-      if (succeeded != null && !succeeded(result)) {
+      if (result == false) {
         if (cancelledMessage != null) _showToast(cancelledMessage);
       } else if (successMessage != null) {
         _showToast(successMessage);
@@ -197,7 +196,6 @@ class _WebDavSettingsSectionState extends State<WebDavSettingsSection> {
                 onTap: () => _run<bool>(
                   widget.onSyncNow,
                   successMessage: '同步完成',
-                  succeeded: (completed) => completed,
                   cancelledMessage: '同步已取消',
                 ),
               ),
@@ -279,7 +277,6 @@ class _WebDavSettingsSectionState extends State<WebDavSettingsSection> {
                 onTap: () => _run<bool>(
                   widget.onExportLocalBackup,
                   successMessage: '本地备份已导出',
-                  succeeded: (exported) => exported,
                   cancelledMessage: '备份已取消',
                 ),
               ),
@@ -312,9 +309,14 @@ class _WebDavSettingsSectionState extends State<WebDavSettingsSection> {
                       _ArchiveTile(
                         archive: widget.archives[index],
                         enabled: !_busy,
-                        onRestore: () =>
-                            _confirmRestore(widget.archives[index]),
-                        onDelete: () => _confirmDelete(widget.archives[index]),
+                        onRestore: () => _confirmArchive(
+                          widget.archives[index],
+                          delete: false,
+                        ),
+                        onDelete: () => _confirmArchive(
+                          widget.archives[index],
+                          delete: true,
+                        ),
                       ),
                       if (index != widget.archives.length - 1)
                         const Divider(height: 1),
@@ -398,7 +400,7 @@ class _WebDavSettingsSectionState extends State<WebDavSettingsSection> {
                   passwordController,
                 );
                 if (value == null) {
-                  _showDialogError(dialogContext, '请填写服务器地址和用户名');
+                  _showToast('请填写服务器地址和用户名');
                   return;
                 }
                 await _run(
@@ -416,7 +418,7 @@ class _WebDavSettingsSectionState extends State<WebDavSettingsSection> {
                   passwordController,
                 );
                 if (value == null) {
-                  _showDialogError(dialogContext, '请填写服务器地址和用户名');
+                  _showToast('请填写服务器地址和用户名');
                   return;
                 }
                 Navigator.pop(dialogContext, value);
@@ -454,16 +456,19 @@ class _WebDavSettingsSectionState extends State<WebDavSettingsSection> {
     );
   }
 
-  void _showDialogError(BuildContext context, String message) {
-    _showToast(message);
-  }
-
-  Future<void> _confirmRestore(BackupEntry archive) async {
+  Future<void> _confirmArchive(
+    BackupEntry archive, {
+    required bool delete,
+  }) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('恢复这份备份？'),
-        content: Text('将用 ${_formatDateTime(archive.createdAt)} 的存档替换本地数据。'),
+        title: Text(delete ? '删除这份备份？' : '恢复这份备份？'),
+        content: Text(
+          delete
+              ? '${_formatDateTime(archive.createdAt)} 的存档将永久删除。'
+              : '将用 ${_formatDateTime(archive.createdAt)} 的存档替换本地数据。',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -471,41 +476,17 @@ class _WebDavSettingsSectionState extends State<WebDavSettingsSection> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('恢复'),
+            child: Text(delete ? '删除' : '恢复'),
           ),
         ],
       ),
     );
     if (confirmed == true) {
       await _run(
-        () => widget.onRestoreArchive(archive),
-        successMessage: '备份已恢复',
-      );
-    }
-  }
-
-  Future<void> _confirmDelete(BackupEntry archive) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('删除这份备份？'),
-        content: Text('${_formatDateTime(archive.createdAt)} 的存档将永久删除。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) {
-      await _run(
-        () => widget.onDeleteArchive(archive),
-        successMessage: '备份已删除',
+        () => delete
+            ? widget.onDeleteArchive(archive)
+            : widget.onRestoreArchive(archive),
+        successMessage: delete ? '备份已删除' : '备份已恢复',
       );
     }
   }

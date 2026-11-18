@@ -25,16 +25,13 @@ class WebDavInitialSyncRequired implements Exception {
 }
 
 class WebDavSyncManager extends ChangeNotifier {
-  WebDavSyncManager({
-    FlutterSecureStorage? secureStorage,
-    LocalBackupExporter? localBackupExporter,
-  }) : _secureStorage = secureStorage ?? const FlutterSecureStorage(),
-       _localBackupExporter =
-           localBackupExporter ??
-           ((fileName, bytes) => AppPlatformService().exportBackupFile(
-             fileName: fileName,
-             bytes: bytes,
-           ));
+  WebDavSyncManager({LocalBackupExporter? localBackupExporter})
+    : _localBackupExporter =
+          localBackupExporter ??
+          ((fileName, bytes) => AppPlatformService().exportBackupFile(
+            fileName: fileName,
+            bytes: bytes,
+          ));
 
   static const _syncFile = 'current.json';
   static const _passwordKey = 'tomatolog_webdav_password';
@@ -46,7 +43,7 @@ class WebDavSyncManager extends ChangeNotifier {
   static const _backupPreferencesKey = 'webdav_backup_preferences';
   static const _localChangedAtKey = 'webdav_local_changed_at';
 
-  final FlutterSecureStorage _secureStorage;
+  final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
   final LocalBackupExporter _localBackupExporter;
   ExportAppData? _exportData;
   ImportAppData? _importData;
@@ -61,10 +58,8 @@ class WebDavSyncManager extends ChangeNotifier {
   SyncPreferences syncPreferences = const SyncPreferences();
   BackupPreferences backupPreferences = const BackupPreferences();
   DateTime? remoteDataUpdatedAt;
-  bool hasSyncBase = false;
   DateTime _localChangedAt = DateTime.now().toUtc();
   List<BackupEntry> backups = const [];
-  int lastConflictCount = 0;
 
   bool get configured =>
       serverUrl.trim().isNotEmpty &&
@@ -85,7 +80,6 @@ class WebDavSyncManager extends ChangeNotifier {
     serverUrl = preferences.getString(_urlKey) ?? '';
     username = preferences.getString(_usernameKey) ?? '';
     deviceId = preferences.getString(_deviceKey) ?? _newDeviceId();
-    hasSyncBase = preferences.containsKey(_baseKey);
     await preferences.setString(_deviceKey, deviceId);
     hasSavedPassword = (await _secureStorage.read(key: _passwordKey)) != null;
     syncPreferences = _decodePreferences(
@@ -135,7 +129,6 @@ class WebDavSyncManager extends ChangeNotifier {
     await preferences.setString(_usernameKey, username);
     if (endpointChanged) {
       await preferences.remove(_baseKey);
-      hasSyncBase = false;
       syncPreferences = SyncPreferences(enabled: syncPreferences.enabled);
       remoteDataUpdatedAt = null;
       backups = const [];
@@ -233,7 +226,6 @@ class WebDavSyncManager extends ChangeNotifier {
         remote: remote,
         base: base,
       );
-      lastConflictCount = merged.conflicts.length;
       final now = DateTime.now().toUtc();
       var result = SyncDocument(
         updatedAt: now,
@@ -465,7 +457,6 @@ class WebDavSyncManager extends ChangeNotifier {
     DateTime syncedAt,
   ) async {
     await preferences.setString(_baseKey, document.encode());
-    hasSyncBase = true;
     _localChangedAt = document.updatedAt;
     await preferences.setString(
       _localChangedAtKey,

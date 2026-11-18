@@ -30,10 +30,7 @@ class SyncDocument {
   factory SyncDocument.decode(String source) {
     final decoded = jsonDecode(source);
     if (decoded is! Map) throw const FormatException('Invalid sync document');
-    return SyncDocument.fromJson(decoded.cast<String, Object?>());
-  }
-
-  factory SyncDocument.fromJson(Map<String, Object?> json) {
+    final json = decoded.cast<String, Object?>();
     if (json['schemaVersion'] != schemaVersion) {
       throw const FormatException('Unsupported sync schema');
     }
@@ -43,8 +40,7 @@ class SyncDocument {
     if (updatedAt == null ||
         deviceId is! String ||
         deviceId.isEmpty ||
-        data is! Map ||
-        !_isJsonValue(data)) {
+        data is! Map) {
       throw const FormatException('Corrupt sync document');
     }
     _validateAppData(data);
@@ -128,7 +124,7 @@ class BackupSnapshot {
     }
     final createdAt = DateTime.tryParse(json['createdAt'] as String? ?? '');
     final data = json['data'];
-    if (createdAt == null || data is! Map || !_isJsonValue(data)) {
+    if (createdAt == null || data is! Map) {
       throw const FormatException('Corrupt backup');
     }
     _validateAppData(data);
@@ -364,18 +360,6 @@ bool _isIdList(Object? value) =>
     value.every(
       (item) => item is Map && item['id'] is String && item['id'] != '',
     );
-
-bool _isJsonValue(Object? value) {
-  if (value == null || value is String || value is num || value is bool) {
-    return true;
-  }
-  if (value is List) return value.every(_isJsonValue);
-  if (value is Map) {
-    return value.keys.every((key) => key is String) &&
-        value.values.every(_isJsonValue);
-  }
-  return false;
-}
 
 bool _deepEquals(Object? a, Object? b) {
   if (identical(a, b)) return true;

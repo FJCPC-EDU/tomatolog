@@ -56,15 +56,29 @@ void main() {
     expect(restored.updatedAt, original.updatedAt);
   });
 
-  test('rejects unknown schemas and damaged collection data', () {
-    expect(
-      () => SyncDocument.decode('{"schemaVersion":2}'),
-      throwsFormatException,
-    );
+  test('rejects invalid roots, schemas, metadata and collection data', () {
+    for (final decode in [SyncDocument.decode, BackupSnapshot.decode]) {
+      for (final source in [
+        '[]',
+        '{"schemaVersion":2}',
+        '{"schemaVersion":1,"updatedAt":"bad","createdAt":"bad",'
+            '"deviceId":"a","data":{}}',
+        '{"schemaVersion":1,"updatedAt":"2026-08-02T00:00:00Z",'
+            '"createdAt":"2026-08-02T00:00:00Z","deviceId":"a","data":[]}',
+        '{"schemaVersion":1,"updatedAt":"2026-08-02T00:00:00Z",'
+            '"createdAt":"2026-08-02T00:00:00Z","deviceId":"a",'
+            '"data":{"categories":[{"name":"bad"}]}}',
+        '{"schemaVersion":1,"updatedAt":"2026-08-02T00:00:00Z",'
+            '"createdAt":"2026-08-02T00:00:00Z","deviceId":"a",'
+            '"data":{"logs":[{"id":"bad","startedAt":"bad"}]}}',
+      ]) {
+        expect(() => decode(source), throwsFormatException);
+      }
+    }
     expect(
       () => SyncDocument.decode(
         '{"schemaVersion":1,"updatedAt":"2026-08-02T00:00:00Z",'
-        '"deviceId":"a","data":{"categories":[{"name":"bad"}]}}',
+        '"deviceId":"","data":{}}',
       ),
       throwsFormatException,
     );

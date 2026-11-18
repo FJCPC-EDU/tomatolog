@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.view.WindowInsets
@@ -25,6 +26,7 @@ class MainActivity : FlutterActivity() {
     private val backupExportRequest = 28
     private val stopTimerAction = "com.mawj.tomatolog.STOP_TIMER"
     private var pendingNotification: TimerNotification? = null
+    private var pendingNotificationTimeBase = 0L
     private var notificationPermissionResult: MethodChannel.Result? = null
     private var backgroundResult: MethodChannel.Result? = null
     private var backupExportResult: MethodChannel.Result? = null
@@ -83,6 +85,8 @@ class MainActivity : FlutterActivity() {
                         remainingSeconds = call.argument<Int>("remainingSeconds") ?: 0,
                         color = call.argument<Number>("color")?.toInt() ?: 0,
                         icon = call.argument<ByteArray>("icon"),
+                        countUp = call.argument<Boolean>("countUp") ?: false,
+                        elapsedSeconds = call.argument<Int>("elapsedSeconds") ?: 0,
                     )
                     result.success(null)
                 }
@@ -143,7 +147,6 @@ class MainActivity : FlutterActivity() {
                         TimerNotification(
                             category = call.argument<String>("category").orEmpty(),
                             remainingSeconds = call.argument<Int>("remainingSeconds") ?: 0,
-                            totalSeconds = call.argument<Int>("totalSeconds") ?: 1,
                             color = call.argument<Number>("color")?.toInt() ?: 0,
                             icon = call.argument<ByteArray>("icon"),
                             phase = call.argument<String>("phase") ?: "running",
@@ -155,6 +158,8 @@ class MainActivity : FlutterActivity() {
                             intervalSeconds = call.argument<Int>("intervalSeconds") ?: 1,
                             longIntervalSeconds =
                                 call.argument<Int>("longIntervalSeconds") ?: 1,
+                            countUp = call.argument<Boolean>("countUp") ?: false,
+                            elapsedSeconds = call.argument<Int>("elapsedSeconds") ?: 0,
                         ),
                     )
                     result.success(null)
@@ -381,14 +386,16 @@ class MainActivity : FlutterActivity() {
         ) {
             val shouldRequest = pendingNotification == null
             pendingNotification = notification
+            pendingNotificationTimeBase = timerTimeBase(
+                SystemClock.elapsedRealtime(),
+                notification.remainingSeconds,
+                notification.countUp,
+                notification.elapsedSeconds,
+            )
             if (shouldRequest) requestNotificationPermission()
             return
         }
-        showNotification(notification)
-    }
-
-    private fun showNotification(timer: TimerNotification) {
-        TimerNotificationService.show(this, timer)
+        TimerNotificationService.show(this, notification)
     }
 
     override fun onRequestPermissionsResult(
@@ -404,7 +411,13 @@ class MainActivity : FlutterActivity() {
         pendingNotification = null
         val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         if (granted && notification != null) {
-            showNotification(notification)
+            val timer = if (notification.countUp) {
+                notification.copy(
+                    elapsedSeconds = ((SystemClock.elapsedRealtime() - pendingNotificationTimeBase) / 1000L)
+                        .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                )
+            } else notification
+            TimerNotificationService.show(this, timer)
         }
     }
 

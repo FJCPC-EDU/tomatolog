@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -10,6 +11,8 @@ import '../ui/ui_helpers.dart';
 class AppPlatformService {
   static const _channel = MethodChannel('tomatolog/platform');
   final _iconCache = <String, Uint8List>{};
+  int _timerGeneration = 0;
+  int _floatingTimerGeneration = 0;
 
   Future<void> listenForNotificationActions(
     VoidCallback onStop, {
@@ -75,20 +78,33 @@ class AppPlatformService {
     required String iconKey,
     required int colorValue,
     required int remainingSeconds,
+    bool countUp = false,
+    int elapsedSeconds = 0,
   }) async {
+    final generation = ++_floatingTimerGeneration;
+    final wait = Stopwatch()..start();
+    final icon = await _notificationIcon(iconKey);
+    if (generation != _floatingTimerGeneration) return;
+    final delaySeconds = wait.elapsed.inSeconds;
     final arguments = <String, Object?>{
       'category': categoryName,
       'color': colorValue,
-      'remainingSeconds': remainingSeconds,
+      'remainingSeconds': countUp
+          ? 0
+          : math.max(0, remainingSeconds - delaySeconds),
+      'countUp': countUp,
+      'elapsedSeconds': elapsedSeconds + (countUp ? delaySeconds : 0),
     };
-    final icon = await _notificationIcon(iconKey);
     await _invoke<void>(
       'showFloatingTimer',
       icon == null ? arguments : {...arguments, 'icon': icon},
     );
   }
 
-  Future<void> hideFloatingTimer() => _invoke<void>('hideFloatingTimer');
+  Future<void> hideFloatingTimer() {
+    _floatingTimerGeneration++;
+    return _invoke<void>('hideFloatingTimer');
+  }
 
   Future<void> setKeepScreenOn(bool enabled) =>
       _invoke<void>('setKeepScreenOn', enabled);
@@ -119,7 +135,6 @@ class AppPlatformService {
     required String iconKey,
     required int colorValue,
     required int remainingSeconds,
-    required int totalSeconds,
     required String phase,
     required int currentCycle,
     required int cycleCount,
@@ -128,11 +143,21 @@ class AppPlatformService {
     required int focusSeconds,
     required int intervalSeconds,
     required int longIntervalSeconds,
+    bool countUp = false,
+    int elapsedSeconds = 0,
   }) async {
+    final generation = ++_timerGeneration;
+    final wait = Stopwatch()..start();
+    final icon = await _notificationIcon(iconKey);
+    if (generation != _timerGeneration) return;
+    final delaySeconds = wait.elapsed.inSeconds;
     final arguments = <String, Object?>{
       'category': categoryName,
-      'remainingSeconds': remainingSeconds,
-      'totalSeconds': totalSeconds,
+      'remainingSeconds': countUp
+          ? 0
+          : math.max(0, remainingSeconds - delaySeconds),
+      'countUp': countUp,
+      'elapsedSeconds': elapsedSeconds + (countUp ? delaySeconds : 0),
       'color': colorValue,
       'phase': phase,
       'currentCycle': currentCycle,
@@ -143,16 +168,23 @@ class AppPlatformService {
       'intervalSeconds': intervalSeconds,
       'longIntervalSeconds': longIntervalSeconds,
     };
-    final icon = await _notificationIcon(iconKey);
     await _invoke<void>(
       'showTimer',
       icon == null ? arguments : {...arguments, 'icon': icon},
     );
   }
 
-  Future<void> cancelTimer() => _invoke<void>('cancelTimer');
+  Future<void> cancelTimer() {
+    _timerGeneration++;
+    _floatingTimerGeneration++;
+    return _invoke<void>('cancelTimer');
+  }
 
-  Future<void> completeTimer() => _invoke<void>('completeTimer');
+  Future<void> completeTimer() {
+    _timerGeneration++;
+    _floatingTimerGeneration++;
+    return _invoke<void>('completeTimer');
+  }
 
   Future<T?> _invoke<T>(String method, [Object? arguments]) async {
     try {

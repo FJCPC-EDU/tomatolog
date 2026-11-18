@@ -6,8 +6,33 @@ import 'package:tomatolog/models/time_log.dart';
 import 'package:tomatolog/services/app_platform_service.dart';
 import 'package:tomatolog/services/app_storage.dart';
 
+class _FlakyMemoryStorage extends MemoryAppStorage {
+  int writes = 0;
+
+  @override
+  Future<void> write(Map<String, Object?> data) async {
+    if (++writes == 1) throw StateError('first write fails');
+    await super.write(data);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('persists later settings after a storage write fails', () async {
+    final storage = _FlakyMemoryStorage()..value = {};
+    final controller = AppController(storage);
+    await controller.load();
+    addTearDown(controller.dispose);
+
+    controller.setPlannedMinutes(30);
+    await expectLater(controller.exportPortableData(), throwsStateError);
+    controller.setPlannedMinutes(45);
+    await controller.exportPortableData();
+
+    expect(storage.writes, 2);
+    expect(storage.value?['plannedMinutes'], 45);
+  });
 
   test('loads defaults and persists a manual time log', () async {
     final storage = MemoryAppStorage();
@@ -70,12 +95,17 @@ void main() {
       25,
       45,
     ]);
-    controller.setTimerPresets(const [
-      TimerPreset(name: '冲刺', minutes: 10),
-      TimerPreset(name: '番茄', minutes: 30),
-      TimerPreset(name: '深度', minutes: 60),
-    ]);
-    await Future<void>.delayed(Duration.zero);
+    for (final (index, (name, minutes)) in const [
+      ('冲刺', 10),
+      ('番茄', 30),
+      ('深度', 60),
+    ].indexed) {
+      controller
+        ..selectTimerPreset(index)
+        ..renameTimerPreset(index, name)
+        ..setPlannedMinutes(minutes);
+    }
+    await controller.exportPortableData();
 
     final restored = AppController(storage);
     await restored.load();
@@ -83,11 +113,7 @@ void main() {
       restored.timerPresets.map((preset) => '${preset.name}:${preset.minutes}'),
       ['冲刺:10', '番茄:30', '深度:60'],
     );
-    restored.setTimerPresets(const [
-      TimerPreset(name: '', minutes: 10),
-      TimerPreset(name: '番茄', minutes: 30),
-      TimerPreset(name: '深度', minutes: 60),
-    ]);
+    restored.renameTimerPreset(0, '');
     expect(restored.timerPresets.first.name, '冲刺');
     controller.dispose();
     restored.dispose();
@@ -97,19 +123,16 @@ void main() {
     final storage = MemoryAppStorage();
     final controller = AppController(storage);
     await controller.load();
-    controller.setTimerPresets(const [
-      TimerPreset(
-        name: '冲刺',
-        minutes: 10,
-        groupCount: 2,
-        cycleCount: 3,
-        intervalMinutes: 4,
-        longIntervalMinutes: 12,
-        recordIntervals: true,
-      ),
-      TimerPreset(name: '番茄', minutes: 25),
-      TimerPreset(name: '深度', minutes: 50),
-    ]);
+    controller
+      ..selectTimerPreset(0)
+      ..renameTimerPreset(0, '冲刺')
+      ..setPlannedMinutes(10)
+      ..setGroupCount(2)
+      ..setCycleCount(3)
+      ..setIntervalMinutes(4)
+      ..setLongIntervalMinutes(12)
+      ..setRecordIntervals(true);
+    controller.selectTimerPreset(1);
 
     controller.selectTimerPreset(0);
     expect(controller.activeTimerPresetIndex, 0);
@@ -718,7 +741,7 @@ void main() {
       final arguments = (show.arguments as Map).cast<String, Object?>();
       expect(arguments['category'], '工作');
       expect(arguments['remainingSeconds'], 25 * 60);
-      expect(arguments['totalSeconds'], 25 * 60);
+      expect(arguments, isNot(contains('totalSeconds')));
       expect(arguments['phase'], 'running');
       expect(arguments['currentCycle'], 1);
       expect(arguments['cycleCount'], 4);

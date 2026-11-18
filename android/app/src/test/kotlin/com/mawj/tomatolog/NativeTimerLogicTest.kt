@@ -28,6 +28,36 @@ class NativeTimerLogicTest {
         assertNull(finalLongBreak?.nextStage())
     }
 
+    @Test
+    fun countUpIgnoresAllCycleStagesAndKeepsFocusCategory() {
+        val focus = timer(phase = "running", cycle = 1, cycles = 3, group = 1, groups = 2)
+        assertEquals(false, focus.countUp)
+        assertEquals(0, focus.elapsedSeconds)
+        for (phase in listOf("running", "interval", "longInterval")) {
+            val countUp = focus.copy(
+                countUp = true, elapsedSeconds = 7200, remainingSeconds = 0,
+                phase = phase,
+            )
+            assertNull(countUp.nextStage())
+            assertEquals("测试", countUp.displayCategory)
+        }
+    }
+
+    @Test
+    fun timeBasesRestoreElapsedAndKeepCountingPastFocusDuration() {
+        val now = 10_000L
+        assertEquals(now + 60_000L, timerTimeBase(now, remainingSeconds = 60))
+        assertEquals(now, timerTimeBase(now, remainingSeconds = 60, countUp = true))
+        val start = timerTimeBase(now, remainingSeconds = 60, countUp = true, elapsedSeconds = 7200)
+        assertEquals(7200L, (now - start) / 1000L)
+        assertEquals(7217L, (now + 17_000L - start) / 1000L)
+        assertEquals(now, timerTimeBase(now, remainingSeconds = 0, countUp = true, elapsedSeconds = -1))
+        assertEquals(
+            now - Int.MAX_VALUE.toLong() * 1000L,
+            timerTimeBase(now, remainingSeconds = 0, countUp = true, elapsedSeconds = Int.MAX_VALUE),
+        )
+    }
+
     private fun timer(
         phase: String,
         cycle: Int,
@@ -37,7 +67,6 @@ class NativeTimerLogicTest {
     ) = TimerNotification(
         category = "测试",
         remainingSeconds = 60,
-        totalSeconds = 60,
         color = 0,
         icon = null,
         phase = phase,

@@ -118,6 +118,11 @@ void main() {
       final syncPath = '/dav/tomatolog/sync/current.json';
       expect(files, contains(syncPath));
       expect(manager.syncPreferences.lastSyncedAt, isNotNull);
+      final preferences = await SharedPreferences.getInstance();
+      expect(
+        SyncDocument.decode(preferences.getString('webdav_sync_base')!).data,
+        local,
+      );
 
       final remote = SyncDocument(
         updatedAt: DateTime.now().toUtc().add(const Duration(minutes: 1)),
@@ -145,6 +150,7 @@ void main() {
         url: 'http://127.0.0.1:${server.port}/other/',
         user: 'tomato',
       );
+      expect(preferences.containsKey('webdav_sync_base'), isFalse);
       final otherSyncPath = '/other/tomatolog/sync/current.json';
       files[otherSyncPath] = utf8.encode(remote.encode());
       etags[otherSyncPath] = '"${++revision}"';

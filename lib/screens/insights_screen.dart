@@ -47,7 +47,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
         .toList();
     final slices = categories
         .map(
-          (category) => _DonutSlice(
+          (category) => (
             seconds: secondsByCategory[category.id]!,
             color: Color(category.colorValue),
           ),
@@ -228,17 +228,10 @@ class _InsightsScreenState extends State<InsightsScreen> {
   return (total: total, completed: completed);
 }
 
-class _DonutSlice {
-  const _DonutSlice({required this.seconds, required this.color});
-
-  final int seconds;
-  final Color color;
-}
-
 class _DonutChartPainter extends CustomPainter {
   const _DonutChartPainter(this.slices);
 
-  final List<_DonutSlice> slices;
+  final List<({int seconds, Color color})> slices;
 
   @override
   void paint(Canvas canvas, Size size) {

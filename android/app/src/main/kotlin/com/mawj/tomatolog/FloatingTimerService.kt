@@ -53,7 +53,6 @@ class FloatingTimerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             actionShow -> showTimer(intent)
-            actionHide -> stopSelf()
         }
         return START_NOT_STICKY
     }
@@ -78,9 +77,14 @@ class FloatingTimerService : Service() {
         burnInHandler.removeCallbacks(burnInMove)
 
         val remainingSeconds = intent.getIntExtra(extraRemaining, 0).coerceAtLeast(0)
-        val deadline = SystemClock.elapsedRealtime() + remainingSeconds * 1000L
+        val countUp = intent.getBooleanExtra(extraCountUp, false)
+        val elapsedSeconds = intent.getIntExtra(extraElapsedSeconds, 0).coerceAtLeast(0)
+        val timeBase = intent.getLongExtra(
+            extraTimeBase,
+            timerTimeBase(SystemClock.elapsedRealtime(), remainingSeconds, countUp, elapsedSeconds),
+        )
         val color = intent.getIntExtra(extraColor, Color.WHITE)
-        val view = createView(intent, deadline, remainingSeconds, color)
+        val view = createView(intent, timeBase, remainingSeconds, countUp, color)
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             dp(floatingWindowHeightDp),
@@ -111,8 +115,9 @@ class FloatingTimerService : Service() {
 
     private fun createView(
         intent: Intent,
-        deadline: Long,
+        timeBase: Long,
         remainingSeconds: Int,
+        countUp: Boolean,
         color: Int,
     ): View {
         val category = intent.getStringExtra(extraCategory).orEmpty()
@@ -127,7 +132,8 @@ class FloatingTimerService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(4), dp(3), dp(4))
             this.background = background
-            contentDescription = if (category.isBlank()) "悬浮倒计时" else "$category 悬浮倒计时"
+            val timerLabel = if (countUp) "悬浮正计时" else "悬浮倒计时"
+            contentDescription = if (category.isBlank()) timerLabel else "$category $timerLabel"
 
             if (iconBytes != null) {
                 addView(ImageView(context).apply {
@@ -139,8 +145,8 @@ class FloatingTimerService : Service() {
             }
 
             addView(Chronometer(context).apply {
-                base = deadline
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) isCountDown = true
+                base = timeBase
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) isCountDown = !countUp
                 format = "%s"
                 setTextColor(Color.WHITE)
                 textSize = 14f
@@ -149,11 +155,14 @@ class FloatingTimerService : Service() {
                     android.graphics.Typeface.BOLD,
                 )
                 gravity = Gravity.CENTER
-                minimumWidth = dp(if (remainingSeconds >= 3600) 68 else 44)
-                setOnChronometerTickListener {
-                    if (SystemClock.elapsedRealtime() >= deadline) {
-                        stop()
-                        text = "00:00"
+                val seconds = if (countUp) intent.getIntExtra(extraElapsedSeconds, 0) else remainingSeconds
+                minimumWidth = dp(if (seconds >= 3600) 68 else 44)
+                if (!countUp) {
+                    setOnChronometerTickListener {
+                        if (SystemClock.elapsedRealtime() >= timeBase) {
+                            stop()
+                            text = "00:00"
+                        }
                     }
                 }
                 start()
@@ -227,9 +236,11 @@ class FloatingTimerService : Service() {
 
     companion object {
         private const val actionShow = "com.mawj.tomatolog.SHOW_FLOATING_TIMER"
-        private const val actionHide = "com.mawj.tomatolog.HIDE_FLOATING_TIMER"
         private const val extraCategory = "category"
         private const val extraRemaining = "remaining"
+        private const val extraCountUp = "countUp"
+        private const val extraElapsedSeconds = "elapsedSeconds"
+        private const val extraTimeBase = "timeBase"
         private const val extraColor = "color"
         private const val extraIcon = "icon"
         private const val floatingWindowHeightDp = 30
@@ -242,6 +253,8 @@ class FloatingTimerService : Service() {
             remainingSeconds: Int,
             color: Int,
             icon: ByteArray?,
+            countUp: Boolean = false,
+            elapsedSeconds: Int = 0,
         ) {
             if (!Settings.canDrawOverlays(context)) return
             context.startService(Intent(context, FloatingTimerService::class.java).apply {
@@ -250,6 +263,12 @@ class FloatingTimerService : Service() {
                 putExtra(extraRemaining, remainingSeconds)
                 putExtra(extraColor, color)
                 putExtra(extraIcon, icon)
+                putExtra(extraCountUp, countUp)
+                putExtra(extraElapsedSeconds, elapsedSeconds)
+                putExtra(
+                    extraTimeBase,
+                    timerTimeBase(SystemClock.elapsedRealtime(), remainingSeconds, countUp, elapsedSeconds),
+                )
             })
         }
 
@@ -264,8 +283,10 @@ class FloatingTimerService : Service() {
             remainingSeconds: Int,
             color: Int,
             icon: ByteArray?,
+            countUp: Boolean = false,
+            elapsedSeconds: Int = 0,
         ) {
-            if (visible) show(context, category, remainingSeconds, color, icon)
+            if (visible) show(context, category, remainingSeconds, color, icon, countUp, elapsedSeconds)
         }
     }
 }

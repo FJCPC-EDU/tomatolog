@@ -8,19 +8,17 @@ class WebDavClient {
     required Uri baseUrl,
     required String username,
     required String password,
-    this.timeout = const Duration(seconds: 15),
-    HttpClient? httpClient,
   }) : baseUrl = _validateBaseUrl(baseUrl),
        _authorization =
            'Basic ${base64Encode(utf8.encode('$username:$password'))}',
-       _httpClient = httpClient ?? HttpClient();
+       _httpClient = HttpClient();
 
   static const appDirectory = 'tomatolog';
   static const syncDirectory = 'sync';
   static const backupsDirectory = 'backups';
+  static const _timeout = Duration(seconds: 15);
 
   final Uri baseUrl;
-  final Duration timeout;
   final String _authorization;
   final HttpClient _httpClient;
 
@@ -81,11 +79,12 @@ class WebDavClient {
   Future<void> put(
     List<String> path,
     List<int> bytes, {
-    String contentType = 'application/json; charset=utf-8',
     String? ifMatch,
     String? ifNoneMatch,
   }) async {
-    final headers = <String, String>{'Content-Type': contentType};
+    final headers = <String, String>{
+      'Content-Type': 'application/json; charset=utf-8',
+    };
     if (ifMatch != null) headers[HttpHeaders.ifMatchHeader] = ifMatch;
     if (ifNoneMatch != null) {
       headers[HttpHeaders.ifNoneMatchHeader] = ifNoneMatch;
@@ -119,7 +118,7 @@ class WebDavClient {
     try {
       final request = await _httpClient
           .openUrl(method, _uri(path))
-          .timeout(timeout);
+          .timeout(_timeout);
       request.headers.set(HttpHeaders.authorizationHeader, _authorization);
       request.headers.set(HttpHeaders.userAgentHeader, 'tomatolog/0.0.6');
       headers.forEach(request.headers.set);
@@ -127,7 +126,7 @@ class WebDavClient {
         request.contentLength = body.length;
         request.add(body);
       }
-      return await request.close().timeout(timeout);
+      return await request.close().timeout(_timeout);
     } on TimeoutException catch (error) {
       throw WebDavException('连接 WebDAV 超时', cause: error);
     } on SocketException catch (error) {
@@ -148,7 +147,7 @@ class WebDavClient {
             all.addAll(chunk);
             return all;
           })
-          .timeout(timeout);
+          .timeout(_timeout);
     } on TimeoutException catch (error) {
       throw WebDavException('读取 WebDAV 响应超时', cause: error);
     }
@@ -213,7 +212,6 @@ class WebDavClient {
       final size = _tagValue(block, 'getcontentlength');
       entries.add(
         WebDavEntry(
-          uri: uri,
           name: pathSegments.last,
           isCollection: RegExp(
             r'<(?:[\w.-]+:)?collection(?:\s[^>]*)?\s*/?>',
@@ -260,14 +258,12 @@ class WebDavClient {
 
 class WebDavEntry {
   const WebDavEntry({
-    required this.uri,
     required this.name,
     required this.isCollection,
     this.modifiedAt,
     this.size,
   });
 
-  final Uri uri;
   final String name;
   final bool isCollection;
   final DateTime? modifiedAt;

@@ -6,6 +6,7 @@ import 'package:tomatolog/widgets/webdav_settings_section.dart';
 void main() {
   testWidgets('shows sync and backup as separate settings', (tester) async {
     Future<void> nothing() async {}
+    final actions = <String>[];
 
     await tester.pumpWidget(
       MaterialApp(
@@ -34,8 +35,12 @@ void main() {
               onExportLocalBackup: () async => true,
               onAutoBackupChanged: (_) async {},
               onBackupFrequencyChanged: (_) async {},
-              onRestoreArchive: (_) async {},
-              onDeleteArchive: (_) async {},
+              onRestoreArchive: (archive) async {
+                actions.add('恢复:${archive.fileName}');
+              },
+              onDeleteArchive: (archive) async {
+                actions.add('删除:${archive.fileName}');
+              },
             ),
           ),
         ),
@@ -52,6 +57,36 @@ void main() {
     final localExportY = tester.getTopLeft(find.text('导出本地备份')).dy;
     expect(autoBackupY, lessThan(frequencyY));
     expect(frequencyY, lessThan(localExportY));
+
+    final expectedActions = <String>[];
+    for (final delete in [false, true]) {
+      final action = delete ? '删除' : '恢复';
+      for (final confirmed in [false, true]) {
+        await tester.ensureVisible(find.byTooltip('管理备份'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('管理备份'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+        expect(find.text('$action这份备份？'), findsOneWidget);
+        expect(
+          find.text(
+            delete
+                ? '2026-08-02 09:30 的存档将永久删除。'
+                : '将用 2026-08-02 09:30 的存档替换本地数据。',
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text(confirmed ? action : '取消'));
+        await tester.pumpAndSettle();
+        if (confirmed) {
+          expectedActions.add('$action:backup-1.json');
+          expect(find.text('备份已$action'), findsOneWidget);
+          await tester.pump(const Duration(seconds: 2));
+        }
+        expect(actions, expectedActions);
+      }
+    }
   });
 
   testWidgets('shows toast feedback when sync is cancelled', (tester) async {
@@ -73,7 +108,7 @@ void main() {
               onSyncNow: () async => false,
               onAutoSyncChanged: (_) async {},
               onBackupNow: () async {},
-              onExportLocalBackup: () async => true,
+              onExportLocalBackup: () async => false,
               onAutoBackupChanged: (_) async {},
               onBackupFrequencyChanged: (_) async {},
               onRestoreArchive: (_) async {},
@@ -95,5 +130,14 @@ void main() {
     final toastRect = tester.getRect(find.text('同步已取消'));
     expect(toastRect.center.dy, greaterThan(screenHeight / 2));
     expect(toastRect.bottom, lessThanOrEqualTo(screenHeight - 100));
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.ensureVisible(find.text('导出本地备份'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导出本地备份'));
+    await tester.pump();
+    expect(find.text('备份已取消'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
   });
 }

@@ -25,6 +25,7 @@ class TimerPreset {
     this.intervalMinutes = 5,
     this.longIntervalMinutes = 0,
     this.recordIntervals = false,
+    this.countUp = false,
   });
 
   final String name;
@@ -34,6 +35,7 @@ class TimerPreset {
   final int intervalMinutes;
   final int longIntervalMinutes;
   final bool recordIntervals;
+  final bool countUp;
 
   TimerPreset copyWith({
     String? name,
@@ -43,6 +45,7 @@ class TimerPreset {
     int? intervalMinutes,
     int? longIntervalMinutes,
     bool? recordIntervals,
+    bool? countUp,
   }) => TimerPreset(
     name: name ?? this.name,
     minutes: minutes ?? this.minutes,
@@ -51,6 +54,7 @@ class TimerPreset {
     intervalMinutes: intervalMinutes ?? this.intervalMinutes,
     longIntervalMinutes: longIntervalMinutes ?? this.longIntervalMinutes,
     recordIntervals: recordIntervals ?? this.recordIntervals,
+    countUp: countUp ?? this.countUp,
   );
 
   Map<String, Object?> toJson() => {
@@ -61,6 +65,7 @@ class TimerPreset {
     'intervalMinutes': intervalMinutes,
     'longIntervalMinutes': longIntervalMinutes,
     'recordIntervals': recordIntervals,
+    'countUp': countUp,
   };
 }
 
@@ -109,6 +114,7 @@ class AppController extends ChangeNotifier {
   int _intervalMinutes = 5;
   int _longIntervalMinutes = 0;
   bool _recordIntervals = false;
+  bool _countUp = false;
   int? _activeTimerPresetIndex;
   int _currentCycle = 1;
   int _currentGroup = 1;
@@ -140,6 +146,8 @@ class AppController extends ChangeNotifier {
   int get longIntervalMinutes => _longIntervalMinutes;
 
   bool get recordIntervals => _recordIntervals;
+
+  bool get countUp => _countUp;
 
   int? get activeTimerPresetIndex => _activeTimerPresetIndex;
 
@@ -178,18 +186,28 @@ class AppController extends ChangeNotifier {
 
   FocusCategory? get selectedCategory => categoryById(selectedCategoryId ?? '');
 
-  int get currentPhaseSeconds =>
-      switch (phase) {
-        TimerPhase.interval => intervalMinutes,
-        TimerPhase.longInterval => longIntervalMinutes,
-        _ => plannedMinutes,
-      } *
-      60;
+  int get currentPhaseSeconds => countUp
+      ? 0
+      : switch (phase) {
+              TimerPhase.interval => intervalMinutes,
+              TimerPhase.longInterval => longIntervalMinutes,
+              _ => plannedMinutes,
+            } *
+            60;
 
-  int get elapsedSeconds => currentPhaseSeconds - remainingSeconds;
+  int get elapsedSeconds {
+    if (!countUp) return currentPhaseSeconds - remainingSeconds;
+    final startedAt = _sessionStartedAt;
+    if (startedAt == null) return 0;
+    final seconds = DateTime.now().difference(startedAt).inSeconds;
+    return seconds < 0 ? 0 : seconds;
+  }
 
+  int get timerSeconds => countUp ? elapsedSeconds : remainingSeconds;
+
+  // ponytail: 正计时沿用 60 分钟圆环，满环后时钟仍继续累加。
   double get progress =>
-      (remainingSeconds / (timerDialMinutes * 60)).clamp(0.0, 1.0).toDouble();
+      (timerSeconds / (timerDialMinutes * 60)).clamp(0.0, 1.0).toDouble();
 
   Future<void> load() async {
     _ticker?.cancel();
@@ -256,6 +274,7 @@ class AppController extends ChangeNotifier {
           ? 0
           : _validLongIntervalMinutes(data['longIntervalMinutes']);
       _recordIntervals = data['recordIntervals'] == true;
+      _countUp = data['countUp'] == true;
       _ensureSelectedCategory();
       _restoreTimer(timerData);
     } on FormatException {
@@ -274,12 +293,8 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  FocusCategory? categoryById(String id) {
-    for (final category in _categories) {
-      if (category.id == id) return category;
-    }
-    return null;
-  }
+  FocusCategory? categoryById(String id) =>
+      _categories.where((category) => category.id == id).firstOrNull;
 
   String categoryPath(FocusCategory category) {
     final names = <String>[];
@@ -338,7 +353,7 @@ class AppController extends ChangeNotifier {
       return;
     }
     _plannedMinutes = minutes;
-    _remainingSeconds = minutes * 60;
+    _remainingSeconds = currentPhaseSeconds;
     _syncActiveTimerPreset();
     notifyListeners();
     _schedulePersist();
@@ -357,7 +372,7 @@ class AppController extends ChangeNotifier {
     }
     _selectedCategoryId = plan.categoryId;
     _plannedMinutes = plan.plannedMinutes;
-    _remainingSeconds = plannedMinutes * 60;
+    _remainingSeconds = currentPhaseSeconds;
     _activeTimerPresetIndex = null;
     _cycleCount = 1;
     _groupCount = 1;
@@ -398,7 +413,8 @@ class AppController extends ChangeNotifier {
         ? 0
         : preset.longIntervalMinutes;
     _recordIntervals = preset.recordIntervals;
-    _remainingSeconds = plannedMinutes * 60;
+    _countUp = preset.countUp;
+    _remainingSeconds = currentPhaseSeconds;
     notifyListeners();
     _schedulePersist();
   }
@@ -414,39 +430,6 @@ class AppController extends ChangeNotifier {
       return;
     }
     _timerPresets[index] = timerPresets[index].copyWith(name: name);
-    notifyListeners();
-    _schedulePersist();
-  }
-
-  void setTimerPresets(List<TimerPreset> presets) {
-    if (phase != TimerPhase.idle || presets.length != 3) return;
-    final normalized = <TimerPreset>[];
-    for (final preset in presets) {
-      final name = preset.name.trim();
-      if (name.isEmpty ||
-          name.length > 8 ||
-          preset.minutes <= 0 ||
-          preset.minutes > timerDialMinutes ||
-          preset.groupCount <= 0 ||
-          preset.groupCount > maxGroupCount ||
-          preset.cycleCount <= 0 ||
-          preset.cycleCount > maxCycleCount ||
-          (preset.cycleCount == 1 && preset.intervalMinutes != 0) ||
-          (preset.cycleCount > 1 &&
-              (preset.intervalMinutes <= 0 ||
-                  preset.intervalMinutes > maxIntervalMinutes)) ||
-          (preset.groupCount == 1 && preset.longIntervalMinutes != 0) ||
-          (preset.groupCount > 1 &&
-              (preset.longIntervalMinutes <= 0 ||
-                  preset.longIntervalMinutes > maxIntervalMinutes))) {
-        return;
-      }
-      normalized.add(preset.copyWith(name: name));
-    }
-    _timerPresets
-      ..clear()
-      ..addAll(normalized);
-    _activeTimerPresetIndex = null;
     notifyListeners();
     _schedulePersist();
   }
@@ -523,6 +506,15 @@ class AppController extends ChangeNotifier {
     _schedulePersist();
   }
 
+  void setCountUp(bool value) {
+    if (phase != TimerPhase.idle || countUp == value) return;
+    _countUp = value;
+    _resetTimer();
+    _syncActiveTimerPreset();
+    notifyListeners();
+    _schedulePersist();
+  }
+
   void _syncActiveTimerPreset() {
     final index = _activeTimerPresetIndex;
     if (index == null || index < 0 || index >= _timerPresets.length) return;
@@ -533,6 +525,7 @@ class AppController extends ChangeNotifier {
       intervalMinutes: intervalMinutes,
       longIntervalMinutes: longIntervalMinutes,
       recordIntervals: recordIntervals,
+      countUp: countUp,
     );
   }
 
@@ -564,9 +557,9 @@ class AppController extends ChangeNotifier {
           endedAt: now,
           plannedSeconds: currentPhaseSeconds,
           actualSeconds: actual,
-          status: LogStatus.interrupted,
+          status: countUp ? LogStatus.completed : LogStatus.interrupted,
           kind: isBreak ? LogKind.interval : LogKind.focus,
-          note: _breakLogNote(phase),
+          note: countUp ? '正计时' : _breakLogNote(phase),
         ),
       );
       _syncPlanCompletions(now);
@@ -840,6 +833,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> requestNotificationPermission() async {
     await _platform?.requestNotificationPermission();
+    if (countUp) _showTimerNotification();
   }
 
   Future<Map<String, bool>> notificationStatus() async {
@@ -887,6 +881,7 @@ class AppController extends ChangeNotifier {
     _appInForeground = foreground;
     if (foreground) {
       unawaited(_platform?.hideFloatingTimer());
+      if (countUp) _showTimerNotification();
     } else {
       _showFloatingTimer();
     }
@@ -896,7 +891,7 @@ class AppController extends ChangeNotifier {
     _ticker?.cancel();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       _updateRemaining();
-      if (remainingSeconds <= 0) {
+      if (!countUp && remainingSeconds <= 0) {
         _completeTimer();
       } else {
         notifyListeners();
@@ -912,6 +907,7 @@ class AppController extends ChangeNotifier {
   }
 
   void _completeTimer() {
+    if (countUp) return;
     _ticker?.cancel();
     final endedAt = _targetEndAt ?? DateTime.now();
     final finished = _advanceTimerPhase(endedAt);
@@ -985,7 +981,9 @@ class AppController extends ChangeNotifier {
     _phase = nextPhase;
     _remainingSeconds = currentPhaseSeconds;
     _sessionStartedAt = startedAt;
-    _targetEndAt = startedAt.add(Duration(seconds: remainingSeconds));
+    _targetEndAt = countUp
+        ? null
+        : startedAt.add(Duration(seconds: remainingSeconds));
   }
 
   @visibleForTesting
@@ -995,7 +993,7 @@ class AppController extends ChangeNotifier {
 
   void _resetTimer() {
     _phase = TimerPhase.idle;
-    _remainingSeconds = plannedMinutes * 60;
+    _remainingSeconds = currentPhaseSeconds;
     _sessionStartedAt = null;
     _targetEndAt = null;
     _currentCycle = 1;
@@ -1003,7 +1001,7 @@ class AppController extends ChangeNotifier {
   }
 
   void _restoreTimer(Map<String, Object?>? timerData) {
-    _remainingSeconds = plannedMinutes * 60;
+    _remainingSeconds = currentPhaseSeconds;
     if (timerData == null) return;
 
     _phase = _parseTimerPhase(timerData['phase']);
@@ -1018,26 +1016,23 @@ class AppController extends ChangeNotifier {
       _resetTimer();
       return;
     }
-    final savedRemaining = timerData['remainingSeconds'] as int?;
-    final maximumSeconds = currentPhaseSeconds;
-    if (savedRemaining == null) {
-      _remainingSeconds = maximumSeconds;
-    } else if (savedRemaining < 0) {
-      _remainingSeconds = 0;
-    } else if (savedRemaining > maximumSeconds) {
-      _remainingSeconds = maximumSeconds;
-    } else {
-      _remainingSeconds = savedRemaining;
-    }
+    _remainingSeconds =
+        (timerData['remainingSeconds'] as int? ?? currentPhaseSeconds)
+            .clamp(0, currentPhaseSeconds)
+            .toInt();
     final start = timerData['sessionStartedAt'] as String?;
     final target = timerData['targetEndAt'] as String?;
     _sessionStartedAt = start == null ? null : DateTime.tryParse(start);
     _targetEndAt = target == null ? null : DateTime.tryParse(target);
 
-    if (phase == TimerPhase.idle) {
+    if (phase == TimerPhase.idle ||
+        _sessionStartedAt == null ||
+        (countUp && phase != TimerPhase.running)) {
       _resetTimer();
-    } else if (_sessionStartedAt == null) {
-      _resetTimer();
+    } else if (countUp) {
+      _currentCycle = 1;
+      _currentGroup = 1;
+      _beginTimerPhase(TimerPhase.running, _sessionStartedAt!);
     } else if (_targetEndAt != null) {
       _resumeRestoredTimer();
     } else if (phase == TimerPhase.running) {
@@ -1185,6 +1180,7 @@ class AppController extends ChangeNotifier {
     'intervalMinutes': intervalMinutes,
     'longIntervalMinutes': longIntervalMinutes,
     'recordIntervals': recordIntervals,
+    'countUp': countUp,
     'timer': {
       'phase': phase.name,
       'remainingSeconds': remainingSeconds,
@@ -1265,21 +1261,16 @@ class AppController extends ChangeNotifier {
     };
     _ticker?.cancel();
     await _platform?.cancelTimer();
+    await _pendingPersist;
     await _storage.write(data);
     await load();
   }
 
   void _schedulePersist() {
-    _pendingPersist = _pendingPersist.then(
-      (_) async {
-        await _persist();
-        webDav?.markLocalChanged();
-      },
-      onError: (_, _) async {
-        await _persist();
-        webDav?.markLocalChanged();
-      },
-    );
+    _pendingPersist = _pendingPersist.catchError((Object _) {}).then((_) async {
+      await _persist();
+      webDav?.markLocalChanged();
+    });
     unawaited(_pendingPersist.catchError((Object _) {}));
   }
 
@@ -1313,11 +1304,12 @@ class AppController extends ChangeNotifier {
     _logs.clear();
     _plans.clear();
     _phase = TimerPhase.idle;
+    _countUp = false;
     _plannedMinutes = 25;
     _timerPresets
       ..clear()
       ..addAll(_defaultTimerPresets);
-    _remainingSeconds = plannedMinutes * 60;
+    _remainingSeconds = currentPhaseSeconds;
     _cycleCount = 4;
     _groupCount = 1;
     _intervalMinutes = 5;
@@ -1369,6 +1361,7 @@ class AppController extends ChangeNotifier {
               ? 0
               : _validLongIntervalMinutes(item['longIntervalMinutes']),
           recordIntervals: item['recordIntervals'] == true,
+          countUp: item['countUp'] == true,
         ),
       );
     }
@@ -1399,13 +1392,9 @@ class AppController extends ChangeNotifier {
         : 15;
   }
 
-  static TimerPhase _parseTimerPhase(Object? value) {
-    if (value == TimerPhase.longInterval.name) return TimerPhase.longInterval;
-    if (value == TimerPhase.interval.name) return TimerPhase.interval;
-    return value == 'running' || value == 'paused'
-        ? TimerPhase.running
-        : TimerPhase.idle;
-  }
+  static TimerPhase _parseTimerPhase(Object? value) => value == 'paused'
+      ? TimerPhase.running
+      : TimerPhase.values.asNameMap()[value] ?? TimerPhase.idle;
 
   static String? _breakLogNote(TimerPhase phase) => switch (phase) {
     TimerPhase.interval => '组内休息',
@@ -1413,12 +1402,8 @@ class AppController extends ChangeNotifier {
     _ => null,
   };
 
-  static AppThemePreference _parseThemePreference(Object? value) {
-    for (final preference in AppThemePreference.values) {
-      if (preference.name == value) return preference;
-    }
-    return AppThemePreference.system;
-  }
+  static AppThemePreference _parseThemePreference(Object? value) =>
+      AppThemePreference.values.asNameMap()[value] ?? AppThemePreference.system;
 
   void _showTimerNotification() {
     final category = selectedCategory;
@@ -1429,7 +1414,8 @@ class AppController extends ChangeNotifier {
         iconKey: category.iconKey,
         colorValue: category.colorValue,
         remainingSeconds: remainingSeconds,
-        totalSeconds: currentPhaseSeconds,
+        countUp: countUp,
+        elapsedSeconds: elapsedSeconds,
         phase: phase.name,
         currentCycle: currentCycle,
         cycleCount: cycleCount,
@@ -1461,6 +1447,8 @@ class AppController extends ChangeNotifier {
         iconKey: category.iconKey,
         colorValue: category.colorValue,
         remainingSeconds: remainingSeconds,
+        countUp: countUp,
+        elapsedSeconds: elapsedSeconds,
       ),
     );
   }

@@ -53,7 +53,7 @@ class _LandscapeTimerModeState extends State<LandscapeTimerMode> {
                   fit: BoxFit.contain,
                   alignment: Alignment.center,
                   child: Text(
-                    formatClock(widget.controller.remainingSeconds),
+                    formatClock(widget.controller.timerSeconds),
                     key: const Key('landscape-timer-clock'),
                     textAlign: TextAlign.center,
                     style: const TextStyle(

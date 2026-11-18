@@ -39,7 +39,6 @@ import UserNotifications
       openNotificationSettings()
       result(nil)
     case "markNotificationSetupGuideShown":
-      UserDefaults.standard.set(true, forKey: "notification_setup_guide_shown")
       result(nil)
     case "showCompletionNotificationTest":
       addNotification(
@@ -57,11 +56,14 @@ import UserNotifications
       scheduleTimerNotifications(arguments)
       result(nil)
     case "cancelTimer":
-      clearTimerNotifications(removeDelivered: true)
+      clearTimerNotifications()
       UserDefaults.standard.set(false, forKey: "timer_notifications_active")
+      UserDefaults.standard.set(false, forKey: "timer_notifications_count_up")
+      UserDefaults.standard.removeObject(forKey: "timer_notifications_expire_at")
       result(nil)
     case "completeTimer":
       UserDefaults.standard.set(false, forKey: "timer_notifications_active")
+      UserDefaults.standard.set(false, forKey: "timer_notifications_count_up")
       result(nil)
     case "consumeNotificationAction":
       let action = UserDefaults.standard.string(forKey: "pending_notification_action")
@@ -158,8 +160,14 @@ import UserNotifications
     let center = UNUserNotificationCenter.current()
     center.getPendingNotificationRequests { [weak self] requests in
       guard let self, generation == self.scheduleGeneration else { return }
+      let keepStarted = arguments["countUp"] as? Bool == true &&
+        UserDefaults.standard.bool(forKey: "timer_notifications_active") &&
+        UserDefaults.standard.bool(forKey: "timer_notifications_count_up")
       center.removePendingNotificationRequests(
-        withIdentifiers: requests.map(\.identifier).filter { $0.hasPrefix(self.notificationPrefix) }
+        withIdentifiers: requests.map(\.identifier).filter {
+          $0.hasPrefix(self.notificationPrefix) &&
+            (!keepStarted || $0 != "\(self.notificationPrefix)started")
+        }
       )
       self.addTimerSchedule(arguments)
     }
@@ -167,6 +175,26 @@ import UserNotifications
 
   private func addTimerSchedule(_ arguments: [String: Any]) {
     let category = (arguments["category"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "专注"
+    if arguments["countUp"] as? Bool == true {
+      let elapsed = max(0, integer(arguments["elapsedSeconds"], fallback: 0))
+      let notificationsActive = UserDefaults.standard.bool(forKey: "timer_notifications_active") &&
+        UserDefaults.standard.bool(forKey: "timer_notifications_count_up")
+      let time = elapsed >= 3600
+        ? String(format: "%02d:%02d:%02d", elapsed / 3600, elapsed / 60 % 60, elapsed % 60)
+        : String(format: "%02d:%02d", elapsed / 60, elapsed % 60)
+      addNotification(
+        identifier: "\(notificationPrefix)started",
+        title: elapsed == 0 ? "\(category) · 正计时开始" : "\(category) · 正计时",
+        body: "已用时 \(time) · 手动结束",
+        delay: nil,
+        announce: elapsed == 0 && !notificationsActive
+      )
+      UserDefaults.standard.set(true, forKey: "timer_notifications_active")
+      UserDefaults.standard.set(true, forKey: "timer_notifications_count_up")
+      UserDefaults.standard.removeObject(forKey: "timer_notifications_expire_at")
+      return
+    }
+    UserDefaults.standard.set(false, forKey: "timer_notifications_count_up")
     var phase = arguments["phase"] as? String ?? "running"
     var cycle = integer(arguments["currentCycle"], fallback: 1)
     let cycles = max(1, integer(arguments["cycleCount"], fallback: 1))
@@ -260,12 +288,18 @@ import UserNotifications
     (value as? NSNumber)?.intValue ?? fallback
   }
 
-  private func addNotification(identifier: String, title: String, body: String, delay: Int?) {
+  private func addNotification(
+    identifier: String, title: String, body: String, delay: Int?, announce: Bool = true
+  ) {
     let content = UNMutableNotificationContent()
     content.title = title
     content.body = body
-    content.sound = .default
+    content.sound = announce ? .default : nil
     content.categoryIdentifier = "TIMER"
+    if !announce {
+      content.userInfo["silentTimer"] = true
+      if #available(iOS 15.0, *) { content.interruptionLevel = .passive }
+    }
     let trigger = delay.map {
       UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(max(1, $0)), repeats: false)
     }
@@ -274,23 +308,22 @@ import UserNotifications
     )
   }
 
-  private func clearTimerNotifications(removeDelivered: Bool) {
+  private func clearTimerNotifications() {
     scheduleGeneration += 1
+    let generation = scheduleGeneration
     let center = UNUserNotificationCenter.current()
     center.getPendingNotificationRequests { [weak self] requests in
-      guard let self else { return }
+      guard let self, generation == self.scheduleGeneration else { return }
       center.removePendingNotificationRequests(
         withIdentifiers: requests.map(\.identifier).filter { $0.hasPrefix(self.notificationPrefix) }
       )
     }
-    if removeDelivered {
-      center.getDeliveredNotifications { [weak self] notifications in
-        guard let self else { return }
-        center.removeDeliveredNotifications(
-          withIdentifiers: notifications.map { $0.request.identifier }
-            .filter { $0.hasPrefix(self.notificationPrefix) }
-        )
-      }
+    center.getDeliveredNotifications { [weak self] notifications in
+      guard let self, generation == self.scheduleGeneration else { return }
+      center.removeDeliveredNotifications(
+        withIdentifiers: notifications.map { $0.request.identifier }
+          .filter { $0.hasPrefix(self.notificationPrefix) }
+      )
     }
   }
 
@@ -299,6 +332,10 @@ import UserNotifications
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
+    if notification.request.content.userInfo["silentTimer"] as? Bool == true {
+      completionHandler([])
+      return
+    }
     if #available(iOS 14.0, *) {
       completionHandler([.banner, .sound])
     } else {

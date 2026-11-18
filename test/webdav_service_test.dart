@@ -44,6 +44,10 @@ void main() {
       } else if (request.method == 'MKCOL') {
         request.response.statusCode = HttpStatus.created;
       } else if (request.method == 'PUT') {
+        expect(
+          request.headers.value(HttpHeaders.contentTypeHeader),
+          'application/json; charset=utf-8',
+        );
         putConditions.add(
           request.headers.value(HttpHeaders.ifMatchHeader) ??
               request.headers.value(HttpHeaders.ifNoneMatchHeader),
