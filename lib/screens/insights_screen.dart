@@ -226,112 +226,104 @@ class _InsightsScreenState extends State<InsightsScreen> {
       key: const Key('insights-calendar'),
       color: theme.colorScheme.surfaceContainerLowest,
       child: LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: SizedBox(
-            width: math.max(352.0, constraints.maxWidth),
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Column(
+        builder: (context, constraints) => Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      IconButton(
-                        tooltip: '上一月',
-                        constraints: const BoxConstraints.tightFor(
-                          width: 48,
-                          height: 48,
-                        ),
-                        onPressed: previous.isBefore(_firstDate)
-                            ? null
-                            : () => setState(() => _displayedMonth = previous),
-                        icon: const Icon(Icons.chevron_left_rounded),
-                      ),
-                      Expanded(
-                        child: Tooltip(
-                          message: '选择年月与日期',
-                          child: TextButton(
-                            key: const Key('insights-month-picker'),
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(48, 48),
-                            ),
-                            onPressed: _pickCalendarDate,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    '${_displayedMonth.year}年${_displayedMonth.month}月',
-                                  ),
-                                ),
-                                const Icon(
-                                  Icons.arrow_drop_down_rounded,
-                                  size: 20,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: '下一月',
-                        constraints: const BoxConstraints.tightFor(
-                          width: 48,
-                          height: 48,
-                        ),
-                        onPressed: next.isAfter(_lastDate)
-                            ? null
-                            : () => setState(() => _displayedMonth = next),
-                        icon: const Icon(Icons.chevron_right_rounded),
-                      ),
-                      TextButton(
+                  IconButton(
+                    tooltip: '上一月',
+                    constraints: const BoxConstraints.tightFor(
+                      width: 48,
+                      height: 48,
+                    ),
+                    onPressed: previous.isBefore(_firstDate)
+                        ? null
+                        : () => setState(() => _displayedMonth = previous),
+                    icon: const Icon(Icons.chevron_left_rounded),
+                  ),
+                  Expanded(
+                    child: Tooltip(
+                      message: '选择年月与日期',
+                      child: TextButton(
+                        key: const Key('insights-month-picker'),
                         style: TextButton.styleFrom(
                           minimumSize: const Size(48, 48),
                         ),
-                        onPressed: () => _selectDate(DateTime.now()),
-                        child: const Text('今天'),
-                      ),
-                    ],
-                  ),
-                  Table(
-                    children: [
-                      TableRow(
-                        children: weekdays
-                            .map(
-                              (day) => Semantics(
-                                label: '星期$day',
-                                excludeSemantics: true,
-                                child: SizedBox(
-                                  height: 32,
-                                  child: Center(child: Text(day)),
-                                ),
+                        onPressed: _pickCalendarDate,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                '${_displayedMonth.year}年${_displayedMonth.month}月',
                               ),
-                            )
-                            .toList(),
-                      ),
-                      for (var row = 0; row < (offset + days + 6) ~/ 7; row++)
-                        TableRow(
-                          children: List.generate(7, (column) {
-                            final day = row * 7 + column - offset + 1;
-                            if (day < 1 || day > days) {
-                              return const SizedBox(height: 48);
-                            }
-                            final date = DateTime(
-                              _displayedMonth.year,
-                              _displayedMonth.month,
-                              day,
-                            );
-                            return _buildCalendarDay(
-                              date,
-                              dailySeconds[date] ?? const [],
-                            );
-                          }),
+                            ),
+                            const Icon(Icons.arrow_drop_down_rounded, size: 20),
+                          ],
                         ),
-                    ],
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '下一月',
+                    constraints: const BoxConstraints.tightFor(
+                      width: 48,
+                      height: 48,
+                    ),
+                    onPressed: next.isAfter(_lastDate)
+                        ? null
+                        : () => setState(() => _displayedMonth = next),
+                    icon: const Icon(Icons.chevron_right_rounded),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: () => _selectDate(DateTime.now()),
+                    child: const Text('今天'),
                   ),
                 ],
               ),
-            ),
+              Table(
+                children: [
+                  TableRow(
+                    children: weekdays
+                        .map(
+                          (day) => Semantics(
+                            label: '星期$day',
+                            excludeSemantics: true,
+                            child: SizedBox(
+                              height: 32,
+                              child: Center(child: Text(day)),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  for (var row = 0; row < (offset + days + 6) ~/ 7; row++)
+                    TableRow(
+                      children: List.generate(7, (column) {
+                        final day = row * 7 + column - offset + 1;
+                        if (day < 1 || day > days) {
+                          return const SizedBox(height: 48);
+                        }
+                        final date = DateTime(
+                          _displayedMonth.year,
+                          _displayedMonth.month,
+                          day,
+                        );
+                        return _buildCalendarDay(
+                          date,
+                          dailySeconds[date] ?? const [],
+                          math.min(40.0, (constraints.maxWidth - 16) / 7),
+                        );
+                      }),
+                    ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
@@ -341,6 +333,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
   Widget _buildCalendarDay(
     DateTime date,
     List<({String categoryId, int seconds})> seconds,
+    double diameter,
   ) {
     final theme = Theme.of(context);
     final selected = DateUtils.isSameDay(date, _selectedDate);
@@ -362,19 +355,19 @@ class _InsightsScreenState extends State<InsightsScreen> {
             height: 48,
             child: Center(
               child: SizedBox.square(
-                dimension: 40,
+                dimension: diameter,
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
                     if (seconds.isNotEmpty)
                       CustomPaint(
                         key: ValueKey('insights-ring-$dayKey'),
-                        size: const Size.square(40),
+                        size: Size.square(diameter),
                         painter: _DonutChartPainter(_slices(seconds)),
                       ),
                     Container(
-                      width: 26,
-                      height: 26,
+                      width: diameter * 0.65,
+                      height: diameter * 0.65,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,

@@ -404,40 +404,66 @@ void main() {
     }
   });
 
-  testWidgets('narrow calendar scrolls while retaining 48px touch targets', (
+  testWidgets('calendar fits phone widths without horizontal scrolling', (
     tester,
   ) async {
-    final controller = AppController(_storage());
+    final today = DateUtils.dateOnly(DateTime.now());
+    final controller = AppController(_storage(logs: [_log('a', 60, today)]));
     try {
       await controller.load();
-      await _pump(tester, controller, size: const Size(280, 900), textScale: 2);
-      final today = _day(DateUtils.dateOnly(DateTime.now()));
-      expect(tester.getSize(today).width, greaterThanOrEqualTo(48));
-      expect(tester.getSize(today).height, greaterThanOrEqualTo(48));
-      final horizontal = find.descendant(
-        of: find.byKey(const Key('insights-calendar')),
-        matching: find.byType(SingleChildScrollView),
-      );
-      expect(
-        tester.widget<SingleChildScrollView>(horizontal).scrollDirection,
-        Axis.horizontal,
-      );
-      final scroll = tester.state<ScrollableState>(
-        find.descendant(of: horizontal, matching: find.byType(Scrollable)),
-      );
-      expect(scroll.position.maxScrollExtent, greaterThan(0));
-      expect(
-        tester.getSize(find.byKey(const Key('insights-month-picker'))).height,
-        greaterThanOrEqualTo(48),
-      );
-      expect(
-        tester.getSize(find.byTooltip('上一月')).height,
-        greaterThanOrEqualTo(48),
-      );
-      await tester.drag(horizontal, const Offset(-200, 0));
-      await tester.pumpAndSettle();
-      expect(scroll.position.pixels, greaterThan(0));
-      expect(tester.takeException(), isNull);
+      for (final width in [280.0, 320.0, 360.0, 390.0, 414.0]) {
+        for (final textScale in [1.0, 2.0]) {
+          await _pump(
+            tester,
+            controller,
+            size: Size(width, 1000),
+            textScale: textScale,
+          );
+          final calendar = find.byKey(const Key('insights-calendar'));
+          final bounds = tester.getRect(calendar);
+          expect(bounds.left, greaterThanOrEqualTo(0));
+          expect(bounds.right, lessThanOrEqualTo(width));
+          expect(
+            find.descendant(of: calendar, matching: find.byType(Scrollable)),
+            findsNothing,
+          );
+          final days = DateUtils.getDaysInMonth(today.year, today.month);
+          for (var day = 1; day <= days; day++) {
+            final rect = tester.getRect(
+              _day(DateTime(today.year, today.month, day)),
+            );
+            expect(rect.left, greaterThanOrEqualTo(bounds.left));
+            expect(rect.right, lessThanOrEqualTo(bounds.right));
+            expect(rect.height, greaterThanOrEqualTo(48));
+          }
+          for (final button in [
+            find.byKey(const Key('insights-month-picker')),
+            find.byTooltip('上一月'),
+            find.byTooltip('下一月'),
+            find.widgetWithText(TextButton, '今天'),
+          ]) {
+            final rect = tester.getRect(button);
+            expect(rect.left, greaterThanOrEqualTo(bounds.left));
+            expect(rect.right, lessThanOrEqualTo(bounds.right));
+            expect(rect.height, greaterThanOrEqualTo(48));
+          }
+          final ringSize = tester.getSize(_ring(today));
+          expect(ringSize.width, closeTo(ringSize.height, 1e-6));
+          expect(
+            ringSize.width,
+            lessThanOrEqualTo(tester.getSize(_day(today)).width),
+          );
+          await tester.tap(_day(DateTime(today.year, today.month, days)));
+          await tester.pumpAndSettle();
+          await tester.tap(find.widgetWithText(TextButton, '今天'));
+          await tester.pumpAndSettle();
+          expect(
+            tester.widget<Semantics>(_day(today)).properties.selected,
+            isTrue,
+          );
+          expect(tester.takeException(), isNull);
+        }
+      }
     } finally {
       await _unmount(tester, controller);
     }
