@@ -8,6 +8,9 @@ import UserNotifications
   private var platformChannel: FlutterMethodChannel?
   private var notificationActionsReady = false
   private var scheduleGeneration = 0
+  private let timerStateKey = "native_timer_state"
+  private let timerActionsKey = "native_timer_actions"
+  private var nowMillis: Int { Int(Date().timeIntervalSince1970 * 1000) }
 
   override func application(
     _ application: UIApplication,
@@ -27,7 +30,10 @@ import UserNotifications
     platformChannel = channel
     notificationActionsReady = false
     channel.setMethodCallHandler { [weak self] call, result in
-      self?.handlePlatformCall(call, result: result)
+      // Share notification actions' queue so capture, commit and reads stay serialized.
+      DispatchQueue.main.async {
+        self?.handlePlatformCall(call, result: result)
+      }
     }
   }
 
@@ -59,15 +65,28 @@ import UserNotifications
       result(nil)
     case "cancelTimer":
       clearTimerNotifications()
-      UserDefaults.standard.set(false, forKey: "timer_notifications_active")
-      UserDefaults.standard.set(false, forKey: "timer_notifications_count_up")
-      UserDefaults.standard.set(false, forKey: "timer_notifications_paused")
-      UserDefaults.standard.removeObject(forKey: "timer_notifications_expire_at")
+      endNativeTimer(clearActions: true)
       result(nil)
     case "completeTimer":
-      UserDefaults.standard.set(false, forKey: "timer_notifications_active")
-      UserDefaults.standard.set(false, forKey: "timer_notifications_count_up")
-      UserDefaults.standard.set(false, forKey: "timer_notifications_paused")
+      scheduleGeneration += 1 // Invalidate an in-flight show, but retain the final notification.
+      endNativeTimer(clearActions: true)
+      result(nil)
+    case "getTimerActions":
+      let readAtMillis = nowMillis
+      result(["actions": timerActions(), "readAtMillis": readAtMillis] as [String: Any])
+    case "ackTimerActions":
+      guard let throughId = call.arguments as? NSNumber,
+        ["i", "q"].contains(String(cString: throughId.objCType)), throughId.intValue >= 0 else {
+        result(FlutterError(code: "invalid_action_id", message: "动作编号无效", details: nil))
+        return
+      }
+      UserDefaults.standard.set(timerActions().filter {
+        integer($0["id"], fallback: 0) > throughId.intValue
+      }, forKey: timerActionsKey)
+      guard UserDefaults.standard.synchronize() else {
+        result(FlutterError(code: "timer_action_ack_failed", message: "动作确认保存失败", details: nil))
+        return
+      }
       result(nil)
     case "consumeNotificationAction":
       notificationActionsReady = true
@@ -171,8 +190,8 @@ import UserNotifications
       title: "结束计时",
       options: [.destructive, .foreground]
     )
-    let pause = UNNotificationAction(identifier: "PAUSE_TIMER", title: "暂停", options: [.foreground])
-    let resume = UNNotificationAction(identifier: "PAUSE_TIMER", title: "继续", options: [.foreground])
+    let pause = UNNotificationAction(identifier: "PAUSE_TIMER", title: "暂停", options: [])
+    let resume = UNNotificationAction(identifier: "RESUME_TIMER", title: "继续", options: [])
     UNUserNotificationCenter.current().setNotificationCategories([
       UNNotificationCategory(
         identifier: "TIMER", actions: [pause, stop], intentIdentifiers: [], options: []
@@ -184,153 +203,205 @@ import UserNotifications
   }
 
   private func scheduleTimerNotifications(_ arguments: [String: Any]) {
+    let defaults = UserDefaults.standard
+    let current = defaults.dictionary(forKey: timerStateKey)
+    let now = nowMillis
+    let snapshotAt = integer(arguments["snapshotAtMillis"], fallback: now)
+    let sessionId = (arguments["sessionId"] as? String).flatMap { $0.isEmpty ? nil : $0 } ??
+      current?["sessionId"] as? String ?? "legacy:\(now)"
+    if sessionId == defaults.string(forKey: "native_timer_ended_session") ||
+      snapshotAt < defaults.integer(forKey: "native_timer_cancelled_at") { return }
+    if let current {
+      if snapshotAt < integer(current["snapshotAtMillis"], fallback: 0) { return }
+      if current["sessionId"] as? String == sessionId &&
+        (timerActions().contains { $0["sessionId"] as? String == sessionId } ||
+          snapshotAt <= integer(current["lastActionAtMillis"], fallback: 0)) { return }
+    }
+    var timer = arguments
+    timer.removeValue(forKey: "icon") // UserDefaults stores only the native timer protocol.
+    timer["sessionId"] = sessionId
+    timer["snapshotAtMillis"] = snapshotAt
+    timer["revision"] = max(now, integer(current?["revision"], fallback: 0) + 1)
+    let sameSession = current?["sessionId"] as? String == sessionId
+    let paused = timer["paused"] as? Bool == true
+    let countUp = timer["countUp"] as? Bool == true
+    let keepPaused = sameSession && paused && current?["paused"] as? Bool == true
+    timer["timeBaseMillis"] = keepPaused ? current?["timeBaseMillis"] :
+      integer(arguments["timeBaseMillis"], fallback: snapshotAt +
+        (countUp ? -max(0, integer(timer["elapsedSeconds"], fallback: 0)) :
+          max(0, integer(timer["remainingSeconds"], fallback: 0))) * 1000)
+    timer["pausedAtMillis"] = keepPaused ? current?["pausedAtMillis"] : (paused ? snapshotAt : 0)
+    timer["lastActionAtMillis"] = sameSession ? current?["lastActionAtMillis"] : 0
+    timer["announceStart"] = current == nil && !paused && !countUp ||
+      (current == nil && countUp && integer(timer["elapsedSeconds"], fallback: 0) == 0)
+    defaults.set(timer, forKey: timerStateKey)
+    replaceTimerSchedule(timer)
+  }
+
+  private func replaceTimerSchedule(_ timer: [String: Any], completion: (() -> Void)? = nil) {
     scheduleGeneration += 1
     let generation = scheduleGeneration
     let center = UNUserNotificationCenter.current()
     center.getPendingNotificationRequests { [weak self] requests in
-      guard let self, generation == self.scheduleGeneration else { return }
-      let keepStarted = arguments["countUp"] as? Bool == true &&
-        arguments["paused"] as? Bool != true &&
-        !UserDefaults.standard.bool(forKey: "timer_notifications_paused") &&
-        UserDefaults.standard.bool(forKey: "timer_notifications_active") &&
-        UserDefaults.standard.bool(forKey: "timer_notifications_count_up")
-      center.removePendingNotificationRequests(
-        withIdentifiers: requests.map(\.identifier).filter {
-          $0.hasPrefix(self.notificationPrefix) &&
-            (!keepStarted || $0 != "\(self.notificationPrefix)started")
+      DispatchQueue.main.async {
+        guard let self, generation == self.scheduleGeneration else { completion?(); return }
+        center.removePendingNotificationRequests(withIdentifiers: requests.map(\.identifier).filter {
+          $0.hasPrefix(self.notificationPrefix)
+        })
+        center.getDeliveredNotifications { [weak self] notifications in
+          DispatchQueue.main.async {
+            guard let self, generation == self.scheduleGeneration else { completion?(); return }
+            center.removeDeliveredNotifications(withIdentifiers: notifications.map { $0.request.identifier }
+              .filter { $0.hasPrefix(self.notificationPrefix) })
+            self.addTimerSchedule(timer)
+            completion?()
+          }
         }
-      )
-      self.addTimerSchedule(arguments)
+      }
     }
   }
 
   private func addTimerSchedule(_ arguments: [String: Any]) {
-    let category = (arguments["category"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "专注"
-    let wasPaused = UserDefaults.standard.bool(forKey: "timer_notifications_paused")
-    let paused = arguments["paused"] as? Bool == true
-    UserDefaults.standard.set(paused, forKey: "timer_notifications_paused")
-    if paused {
-      let countUp = arguments["countUp"] as? Bool == true
-      let seconds = max(0, integer(arguments[countUp ? "elapsedSeconds" : "remainingSeconds"], fallback: 0))
-      addNotification(
-        identifier: "\(notificationPrefix)started",
-        title: "\(category) · 已暂停",
-        body: "\(countUp ? "已用时" : "剩余") \(timerTime(seconds))",
-        delay: nil,
-        announce: false,
-        paused: true
-      )
-      UserDefaults.standard.set(true, forKey: "timer_notifications_active")
-      UserDefaults.standard.set(countUp, forKey: "timer_notifications_count_up")
-      UserDefaults.standard.removeObject(forKey: "timer_notifications_expire_at")
-      return
-    }
-    if arguments["countUp"] as? Bool == true {
-      let elapsed = max(0, integer(arguments["elapsedSeconds"], fallback: 0))
-      let notificationsActive = UserDefaults.standard.bool(forKey: "timer_notifications_active") &&
-        UserDefaults.standard.bool(forKey: "timer_notifications_count_up")
-      let time = timerTime(elapsed)
-      addNotification(
-        identifier: "\(notificationPrefix)started",
-        title: elapsed == 0 ? "\(category) · 正计时开始" : "\(category) · 正计时",
-        body: "已用时 \(time) · 手动结束",
-        delay: nil,
-        announce: elapsed == 0 && !notificationsActive && !wasPaused
-      )
-      UserDefaults.standard.set(true, forKey: "timer_notifications_active")
-      UserDefaults.standard.set(true, forKey: "timer_notifications_count_up")
-      UserDefaults.standard.removeObject(forKey: "timer_notifications_expire_at")
-      return
-    }
-    UserDefaults.standard.set(false, forKey: "timer_notifications_count_up")
-    var phase = arguments["phase"] as? String ?? "running"
-    var cycle = integer(arguments["currentCycle"], fallback: 1)
-    let cycles = max(1, integer(arguments["cycleCount"], fallback: 1))
-    var group = integer(arguments["currentGroup"], fallback: 1)
-    let groups = max(1, integer(arguments["groupCount"], fallback: 1))
-    let focus = max(0, integer(arguments["focusSeconds"], fallback: 0))
-    let shortBreak = max(0, integer(arguments["intervalSeconds"], fallback: 0))
-    let longBreak = max(0, integer(arguments["longIntervalSeconds"], fallback: 0))
-    var duration = max(0, integer(arguments["remainingSeconds"], fallback: 0))
-    var delay = 0
-    var index = 0
-
-    let expiresAt = UserDefaults.standard.double(forKey: "timer_notifications_expire_at")
-    let notificationsActive = UserDefaults.standard.bool(forKey: "timer_notifications_active") &&
-      expiresAt > Date().timeIntervalSince1970
-    if !notificationsActive || wasPaused {
-      addNotification(
-        identifier: "\(notificationPrefix)started",
-        title: wasPaused ? "计时已继续" : "\(category)开始",
-        body: wasPaused ? "剩余 \(timerTime(duration))" : "第 \(group) 组，第 \(cycle)/\(cycles) 轮专注",
-        delay: nil,
-        announce: !wasPaused
-      )
-      UserDefaults.standard.set(true, forKey: "timer_notifications_active")
-    }
-
-    while index < 63 {
-      delay += duration
-      guard delay > 0 else { break }
-      index += 1
-      let title: String
-      let body: String
-
-      if phase == "running" {
-        if cycle < cycles && shortBreak > 0 {
-          title = "专注结束 · 短休息开始"
-          body = "\(category)已完成第 \(cycle)/\(cycles) 轮"
-          phase = "interval"
-          duration = shortBreak
-        } else if cycle < cycles {
-          cycle += 1
-          title = "专注结束 · 下一轮专注开始"
-          body = "\(category)第 \(cycle)/\(cycles) 轮"
-          duration = focus
-        } else if longBreak > 0 {
-          title = "专注结束 · 长休息开始"
-          body = "\(category)第 \(group)/\(groups) 组专注已完成"
-          phase = "longInterval"
-          duration = longBreak
-        } else if group < groups {
-          group += 1
-          cycle = 1
-          title = "本组结束 · 下一组专注开始"
-          body = "\(category)第 \(group)/\(groups) 组"
-          duration = focus
-        } else {
-          title = "专注结束"
-          body = "\(category)番茄钟已完成"
-          addNotification(identifier: "\(notificationPrefix)\(index)", title: title, body: body, delay: delay)
-          break
-        }
-      } else if phase == "interval" {
-        cycle += 1
-        title = "短休息结束 · 专注开始"
-        body = "\(category)第 \(cycle)/\(cycles) 轮"
-        phase = "running"
-        duration = focus
-      } else {
-        if group < groups {
-          group += 1
-          cycle = 1
-          title = "长休息结束 · 专注开始"
-          body = "\(category)第 \(group)/\(groups) 组"
-          phase = "running"
-          duration = focus
-        } else {
-          title = "长休息结束"
-          body = "\(category)番茄钟已完成"
-          addNotification(identifier: "\(notificationPrefix)\(index)", title: title, body: body, delay: delay)
-          break
-        }
-      }
-      addNotification(identifier: "\(notificationPrefix)\(index)", title: title, body: body, delay: delay)
-    }
-    UserDefaults.standard.set(
-      Date().addingTimeInterval(TimeInterval(delay)).timeIntervalSince1970,
-      forKey: "timer_notifications_expire_at"
+    let now = nowMillis
+    guard let timer = advanceTimer(arguments, to: now) else { endNativeTimer(); return }
+    let defaults = UserDefaults.standard
+    defaults.set(timer, forKey: timerStateKey)
+    let category = (timer["category"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "专注"
+    let paused = timer["paused"] as? Bool == true
+    let countUp = timer["countUp"] as? Bool == true
+    let phase = timer["phase"] as? String ?? "running"
+    let display = countUp || phase == "running" ? category : (phase == "interval" ? "休息" : "长休息")
+    let seconds = integer(timer[countUp ? "elapsedSeconds" : "remainingSeconds"], fallback: 0)
+    addNotification(
+      identifier: "\(notificationPrefix)started",
+      title: "\(display)\(paused ? " · 已暂停" : (countUp ? " · 正计时" : ""))",
+      body: "\(countUp ? "已用时" : "剩余") \(timerTime(seconds))\(countUp ? " · 手动结束" : "")",
+      delay: nil, announce: timer["announceStart"] as? Bool == true && !paused,
+      paused: paused, timer: timer
     )
+    defaults.set(true, forKey: "timer_notifications_active")
+    defaults.set(countUp, forKey: "timer_notifications_count_up")
+    defaults.set(paused, forKey: "timer_notifications_paused")
+    defaults.removeObject(forKey: "timer_notifications_expire_at")
+    if countUp || paused { return }
+    var stage = timer
+    // ponytail: iOS permits 64 pending notifications; rebuild the next 63 on foreground/action.
+    for index in 1...63 {
+      let deadline = integer(stage["timeBaseMillis"], fallback: now)
+      let next = nextTimerStage(stage)
+      let fromPhase = stage["phase"] as? String ?? "running"
+      let toPhase = next?["phase"] as? String
+      let title: String
+      if next == nil { title = fromPhase == "longInterval" ? "长休息结束 · 专注完成" : "专注完成" }
+      else if toPhase == "interval" { title = "专注结束 · 短休息开始" }
+      else if toPhase == "longInterval" { title = "专注结束 · 长休息开始" }
+      else { title = fromPhase == "running" ? "下一轮专注开始" : "休息结束 · 专注开始" }
+      addNotification(identifier: "\(notificationPrefix)\(index)", title: title,
+        body: "\(category) · 第 \(integer(stage["currentGroup"], fallback: 1)) 组，第 \(integer(stage["currentCycle"], fallback: 1)) 轮",
+        delay: TimeInterval(deadline - now) / 1000, timer: timer)
+      defaults.set(TimeInterval(deadline) / 1000, forKey: "timer_notifications_expire_at")
+      guard let next else { break }
+      stage = next
+    }
+  }
+
+  private func nextTimerStage(_ timer: [String: Any]) -> [String: Any]? {
+    if timer["countUp"] as? Bool == true || timer["paused"] as? Bool == true { return nil }
+    var next = timer // sessionId remains the same across this entire run.
+    let phase = timer["phase"] as? String ?? "running"
+    let cycle = max(1, integer(timer["currentCycle"], fallback: 1))
+    let cycles = max(1, integer(timer["cycleCount"], fallback: 1))
+    let group = max(1, integer(timer["currentGroup"], fallback: 1))
+    let groups = max(1, integer(timer["groupCount"], fallback: 1))
+    let focus = max(0, integer(timer["focusSeconds"], fallback: 0))
+    let shortBreak = max(0, integer(timer["intervalSeconds"], fallback: 0))
+    let longBreak = max(0, integer(timer["longIntervalSeconds"], fallback: 0))
+    let duration: Int
+    if phase == "interval" {
+      next["phase"] = "running"; next["currentCycle"] = cycle + 1; duration = focus
+    } else if phase == "longInterval" {
+      guard group < groups else { return nil }
+      next["phase"] = "running"; next["currentGroup"] = group + 1; next["currentCycle"] = 1; duration = focus
+    } else if cycle < cycles {
+      if shortBreak > 0 { next["phase"] = "interval"; duration = shortBreak }
+      else { next["currentCycle"] = cycle + 1; duration = focus }
+    } else if groups > 1 && longBreak > 0 {
+      next["phase"] = "longInterval"; duration = longBreak
+    } else if group < groups {
+      next["phase"] = "running"; next["currentGroup"] = group + 1; next["currentCycle"] = 1; duration = focus
+    } else { return nil }
+    next["remainingSeconds"] = duration
+    next["timeBaseMillis"] = integer(timer["timeBaseMillis"], fallback: nowMillis) + duration * 1000
+    return next
+  }
+
+  private func advanceTimer(_ input: [String: Any], to now: Int) -> [String: Any]? {
+    var timer = input
+    if timer["paused"] as? Bool == true { return timer }
+    if timer["countUp"] as? Bool == true {
+      timer["elapsedSeconds"] = max(0, (now - integer(timer["timeBaseMillis"], fallback: now)) / 1000)
+      return timer
+    }
+    while integer(timer["timeBaseMillis"], fallback: now) <= now {
+      guard let next = nextTimerStage(timer) else { return nil }
+      timer = next
+    }
+    timer["remainingSeconds"] = max(0, (integer(timer["timeBaseMillis"], fallback: now) - now + 999) / 1000)
+    return timer
+  }
+
+  private func timerActions() -> [[String: Any]] {
+    UserDefaults.standard.array(forKey: timerActionsKey) as? [[String: Any]] ?? []
+  }
+
+  private func endNativeTimer(clearActions: Bool = false) {
+    let defaults = UserDefaults.standard
+    let sessionId = defaults.dictionary(forKey: timerStateKey)?["sessionId"] as? String
+    defaults.set(sessionId, forKey: "native_timer_ended_session")
+    defaults.set(nowMillis, forKey: "native_timer_cancelled_at")
+    defaults.removeObject(forKey: timerStateKey)
+    if clearActions { defaults.removeObject(forKey: timerActionsKey) }
+    defaults.set(false, forKey: "timer_notifications_active")
+    defaults.set(false, forKey: "timer_notifications_count_up")
+    defaults.set(false, forKey: "timer_notifications_paused")
+    defaults.removeObject(forKey: "timer_notifications_expire_at")
+    defaults.synchronize()
+  }
+
+  private func applyTimerPause(_ response: UNNotificationResponse, paused: Bool, completion: @escaping () -> Void) {
+    let defaults = UserDefaults.standard
+    let info = response.notification.request.content.userInfo
+    guard let current = defaults.dictionary(forKey: timerStateKey),
+      let sessionId = current["sessionId"] as? String,
+      info["sessionId"] as? String == sessionId,
+      integer(info["revision"], fallback: -1) == integer(current["revision"], fallback: 0),
+      (current["paused"] as? Bool == true) != paused else { completion(); return }
+    let now = nowMillis
+    guard var timer = advanceTimer(current, to: now) else {
+      clearTimerNotifications(); endNativeTimer(); completion(); return
+    }
+    if paused { timer["pausedAtMillis"] = now }
+    else {
+      timer["timeBaseMillis"] = integer(timer["timeBaseMillis"], fallback: now) +
+        max(0, now - integer(timer["pausedAtMillis"], fallback: now))
+      timer["pausedAtMillis"] = 0
+    }
+    timer["paused"] = paused
+    timer["revision"] = max(now, integer(current["revision"], fallback: 0) + 1)
+    timer["lastActionAtMillis"] = now
+    timer["announceStart"] = false
+    let id = max(now, defaults.integer(forKey: "native_timer_last_action_id") + 1)
+    defaults.set(timer, forKey: timerStateKey)
+    defaults.set(timerActions() + [["id": id, "atMillis": now, "paused": paused, "sessionId": sessionId]],
+      forKey: timerActionsKey)
+    defaults.set(id, forKey: "native_timer_last_action_id")
+    guard defaults.synchronize() else { completion(); return }
+    replaceTimerSchedule(timer) { [weak self] in
+      if let self, self.notificationActionsReady {
+        self.platformChannel?.invokeMethod("timerActionsChanged", arguments: nil)
+      }
+      completion()
+    }
   }
 
   private func integer(_ value: Any?, fallback: Int) -> Int {
@@ -344,20 +415,24 @@ import UserNotifications
   }
 
   private func addNotification(
-    identifier: String, title: String, body: String, delay: Int?, announce: Bool = true,
-    paused: Bool = false
+    identifier: String, title: String, body: String, delay: TimeInterval?, announce: Bool = true,
+    paused: Bool = false, timer: [String: Any]? = nil
   ) {
     let content = UNMutableNotificationContent()
     content.title = title
     content.body = body
     content.sound = announce ? .default : nil
     content.categoryIdentifier = paused ? "TIMER_PAUSED" : "TIMER"
+    if let timer {
+      content.userInfo["sessionId"] = timer["sessionId"]
+      content.userInfo["revision"] = timer["revision"]
+    }
     if !announce {
       content.userInfo["silentTimer"] = true
       if #available(iOS 15.0, *) { content.interruptionLevel = .passive }
     }
     let trigger = delay.map {
-      UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(max(1, $0)), repeats: false)
+      UNTimeIntervalNotificationTrigger(timeInterval: max(0.001, $0), repeats: false)
     }
     UNUserNotificationCenter.current().add(
       UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
@@ -369,17 +444,21 @@ import UserNotifications
     let generation = scheduleGeneration
     let center = UNUserNotificationCenter.current()
     center.getPendingNotificationRequests { [weak self] requests in
-      guard let self, generation == self.scheduleGeneration else { return }
-      center.removePendingNotificationRequests(
-        withIdentifiers: requests.map(\.identifier).filter { $0.hasPrefix(self.notificationPrefix) }
-      )
+      DispatchQueue.main.async {
+        guard let self, generation == self.scheduleGeneration else { return }
+        center.removePendingNotificationRequests(
+          withIdentifiers: requests.map(\.identifier).filter { $0.hasPrefix(self.notificationPrefix) }
+        )
+      }
     }
     center.getDeliveredNotifications { [weak self] notifications in
-      guard let self, generation == self.scheduleGeneration else { return }
-      center.removeDeliveredNotifications(
-        withIdentifiers: notifications.map { $0.request.identifier }
-          .filter { $0.hasPrefix(self.notificationPrefix) }
-      )
+      DispatchQueue.main.async {
+        guard let self, generation == self.scheduleGeneration else { return }
+        center.removeDeliveredNotifications(
+          withIdentifiers: notifications.map { $0.request.identifier }
+            .filter { $0.hasPrefix(self.notificationPrefix) }
+        )
+      }
     }
   }
 
@@ -408,25 +487,30 @@ import UserNotifications
     didReceive response: UNNotificationResponse,
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
-    let action: String?
-    switch response.actionIdentifier {
-    case "STOP_TIMER":
-      action = "stopTimer"
-    case "PAUSE_TIMER":
-      action = "toggleTimerPause"
-    case UNNotificationDefaultActionIdentifier
-      where response.notification.request.identifier.hasPrefix(notificationPrefix):
-      action = "openTimer"
-    default:
-      action = nil
-    }
-    if let action {
-      if notificationActionsReady, let platformChannel {
-        platformChannel.invokeMethod(action, arguments: nil)
-      } else {
-        UserDefaults.standard.set(action, forKey: "pending_notification_action")
+    DispatchQueue.main.async {
+      if response.actionIdentifier == "PAUSE_TIMER" || response.actionIdentifier == "RESUME_TIMER" {
+        self.applyTimerPause(response, paused: response.actionIdentifier == "PAUSE_TIMER",
+          completion: completionHandler)
+        return
       }
+      let action: String?
+      switch response.actionIdentifier {
+      case "STOP_TIMER":
+        action = "stopTimer"
+      case UNNotificationDefaultActionIdentifier
+        where response.notification.request.identifier.hasPrefix(self.notificationPrefix):
+        action = "openTimer"
+      default:
+        action = nil
+      }
+      if let action {
+        if self.notificationActionsReady, let platformChannel = self.platformChannel {
+          platformChannel.invokeMethod(action, arguments: nil)
+        } else {
+          UserDefaults.standard.set(action, forKey: "pending_notification_action")
+        }
+      }
+      completionHandler()
     }
-    completionHandler()
   }
 }

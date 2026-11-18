@@ -19,6 +19,7 @@ class AppPlatformService {
     ValueChanged<String>? onOpenPlan,
     VoidCallback? onPause,
     VoidCallback? onOpenTimer,
+    AsyncCallback? onTimerActions,
   }) async {
     void handleTimerAction(String? action) {
       switch (action) {
@@ -32,15 +33,57 @@ class AppPlatformService {
     }
 
     _channel.setMethodCallHandler((call) async {
+      if (call.method == 'timerActionsChanged') {
+        // Invalidate icon work captured before the native action.
+        _timerGeneration++;
+        _floatingTimerGeneration++;
+        await onTimerActions?.call();
+        return;
+      }
       handleTimerAction(call.method);
       if (call.method == 'openPlanTimer' && call.arguments is String) {
         onOpenPlan?.call(call.arguments as String);
       }
     });
     handleTimerAction(await _invoke<String>('consumeNotificationAction'));
+    // Covers actions between the controller's cold pull and native readiness.
+    await onTimerActions?.call();
     final planId = await _invoke<String>('consumeWidgetPlanAction');
     if (planId != null && planId.isNotEmpty) onOpenPlan?.call(planId);
   }
+
+  Future<List<Map<String, Object?>>> getTimerActions() async =>
+      (await getTimerActionBatch()).actions;
+
+  Future<({List<Map<String, Object?>> actions, int readAtMillis})>
+  getTimerActionBatch() async {
+    // A legacy response proves nothing after request start, even if delivery is slow.
+    final requestedAtMillis = DateTime.now().millisecondsSinceEpoch;
+    final batch = await _invoke<Object>('getTimerActions');
+    final actions = batch is Map ? batch['actions'] : batch;
+    return (
+      actions: [
+        for (final action in actions is List ? actions : const <Object?>[])
+          if (action is Map &&
+              action['id'] is int &&
+              action['atMillis'] is int &&
+              action['paused'] is bool &&
+              action['sessionId'] is String)
+            {
+              'id': action['id'],
+              'atMillis': action['atMillis'],
+              'paused': action['paused'],
+              'sessionId': action['sessionId'],
+            },
+      ],
+      readAtMillis: batch is Map && batch['readAtMillis'] is int
+          ? batch['readAtMillis'] as int
+          : requestedAtMillis,
+    );
+  }
+
+  Future<void> ackTimerActions(int throughId) =>
+      _invoke<void>('ackTimerActions', throughId);
 
   Future<void> updateTodayPlanWidget(String json) async {
     if (defaultTargetPlatform != TargetPlatform.android) return;
@@ -94,8 +137,18 @@ class AppPlatformService {
     bool countUp = false,
     int elapsedSeconds = 0,
     bool paused = false,
+    String? sessionId,
+    int? timeBaseMillis,
   }) async {
     final generation = ++_floatingTimerGeneration;
+    final snapshotAtMillis = DateTime.now().millisecondsSinceEpoch;
+    final timeBase =
+        timeBaseMillis ??
+        snapshotAtMillis +
+            (countUp
+                    ? -math.max(0, elapsedSeconds)
+                    : math.max(0, remainingSeconds)) *
+                1000;
     final wait = Stopwatch()..start();
     final icon = await _notificationIcon(iconKey);
     if (generation != _floatingTimerGeneration) return;
@@ -109,6 +162,9 @@ class AppPlatformService {
       'countUp': countUp,
       'paused': paused,
       'elapsedSeconds': elapsedSeconds + (countUp ? delaySeconds : 0),
+      'sessionId': sessionId,
+      'timeBaseMillis': timeBase,
+      'snapshotAtMillis': snapshotAtMillis,
     };
     await _invoke<void>(
       'showFloatingTimer',
@@ -161,8 +217,18 @@ class AppPlatformService {
     bool countUp = false,
     int elapsedSeconds = 0,
     bool paused = false,
+    String? sessionId,
+    int? timeBaseMillis,
   }) async {
     final generation = ++_timerGeneration;
+    final snapshotAtMillis = DateTime.now().millisecondsSinceEpoch;
+    final timeBase =
+        timeBaseMillis ??
+        snapshotAtMillis +
+            (countUp
+                    ? -math.max(0, elapsedSeconds)
+                    : math.max(0, remainingSeconds)) *
+                1000;
     final wait = Stopwatch()..start();
     final icon = await _notificationIcon(iconKey);
     if (generation != _timerGeneration) return;
@@ -184,6 +250,9 @@ class AppPlatformService {
       'focusSeconds': focusSeconds,
       'intervalSeconds': intervalSeconds,
       'longIntervalSeconds': longIntervalSeconds,
+      'sessionId': sessionId,
+      'timeBaseMillis': timeBase,
+      'snapshotAtMillis': snapshotAtMillis,
     };
     await _invoke<void>(
       'showTimer',
@@ -209,6 +278,7 @@ class AppPlatformService {
     } on MissingPluginException {
       return null;
     } on PlatformException catch (error) {
+      if (method == 'getTimerActions' || method == 'ackTimerActions') rethrow;
       debugPrint('Platform call $method failed: $error');
       return null;
     }

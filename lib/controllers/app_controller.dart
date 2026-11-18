@@ -103,6 +103,9 @@ class AppController extends ChangeNotifier {
   Timer? _ticker;
   Timer? _midnightRefresh;
   Future<void> _pendingPersist = Future.value();
+  Future<void> _pendingNativeActions = Future.value();
+  int _lastNativeActionId = 0;
+  String? _timerSessionId;
   int _lastGeneratedId = 0;
 
   TimerPhase _phase = TimerPhase.idle;
@@ -129,6 +132,9 @@ class AppController extends ChangeNotifier {
   String? _backgroundImagePath;
   bool _floatingTimerEnabled = false;
   bool _appInForeground = true;
+  bool _disposed = false;
+  bool _loaded = false;
+  bool _nativeCompletionPending = false;
   int _widgetTimerNavigationRevision = 0;
 
   int get widgetTimerNavigationRevision => _widgetTimerNavigationRevision;
@@ -222,6 +228,7 @@ class AppController extends ChangeNotifier {
       (timerSeconds / (timerDialMinutes * 60)).clamp(0.0, 1.0).toDouble();
 
   Future<void> load() async {
+    _loaded = false;
     _ticker?.cancel();
     _midnightRefresh?.cancel();
     _activeTimerPresetIndex = null;
@@ -230,8 +237,14 @@ class AppController extends ChangeNotifier {
     _plans.clear();
 
     final data = await _storage.read();
+    final nativeActions = await _getNativeTimerActions();
     if (data == null) {
       _loadDefaults();
+      _loaded = true;
+      await _applyNativeTimerActions(
+        nativeActions.actions,
+        nativeActions.readUntil,
+      );
       await _persist();
       _scheduleMidnightRefresh();
       notifyListeners();
@@ -300,6 +313,14 @@ class AppController extends ChangeNotifier {
       _loadDefaults();
       await _persist();
     }
+    _loaded = true;
+    await _applyNativeTimerActions(
+      nativeActions.actions,
+      nativeActions.readUntil,
+    );
+    _updateRemaining();
+    _startTicker();
+    _showTimerNotification();
     if (_syncPlanCompletions(DateTime.now())) await _persist();
     await refreshSystemAccentColor();
     unawaited(_updateTodayPlanWidget());
@@ -551,6 +572,9 @@ class AppController extends ChangeNotifier {
     if (phase != TimerPhase.idle || selectedCategory == null) return;
     _currentCycle = 1;
     _currentGroup = 1;
+    _nativeCompletionPending = false;
+    _timerSessionId = _newId();
+    _lastNativeActionId = 0;
     _beginTimerPhase(TimerPhase.running, DateTime.now());
     notifyListeners();
     _schedulePersist();
@@ -558,29 +582,127 @@ class AppController extends ChangeNotifier {
 
   void toggleTimerPause() {
     if (phase == TimerPhase.idle) return;
-    final now = DateTime.now();
-    final pausedAt = _pausedAt;
-    if (pausedAt == null) {
-      _updateRemaining();
-      if (!countUp && remainingSeconds <= 0) {
-        _completeTimer();
-        return;
-      }
-      _pausedAt = now;
-      _updateRemaining();
+    _updateRemaining();
+    if (!isPaused && !countUp && remainingSeconds <= 0) {
+      _completeTimer();
+      return;
+    }
+    _setTimerPaused(!isPaused, DateTime.now());
+    _startTicker();
+    _showTimerNotification();
+    notifyListeners();
+    _schedulePersist();
+  }
+
+  void _setTimerPaused(bool paused, DateTime at) {
+    if (paused == isPaused) return;
+    if (paused) {
+      _pausedAt = at;
       _ticker?.cancel();
     } else {
-      final pausedFor = now.difference(pausedAt);
+      final pausedFor = at.difference(_pausedAt!);
       if (!pausedFor.isNegative) {
         _pausedDuration += pausedFor;
         _targetEndAt = _targetEndAt?.add(pausedFor);
       }
       _pausedAt = null;
-      _startTicker();
     }
-    _showTimerNotification();
-    notifyListeners();
-    _schedulePersist();
+    _updateRemaining(at);
+  }
+
+  Future<void> refreshNativeTimerActions() {
+    if (!_loaded || _disposed) return Future.value();
+    return _pendingNativeActions = _pendingNativeActions
+        .catchError((Object _) {})
+        .then((_) async {
+          if (_disposed || !_loaded) return;
+          _ticker?.cancel();
+          try {
+            final batch = await _getNativeTimerActions();
+            if (_disposed || !_loaded) return;
+            await _applyNativeTimerActions(batch.actions, batch.readUntil);
+          } finally {
+            if (!_disposed && _loaded) {
+              _updateRemaining();
+              _startTicker();
+              notifyListeners();
+            }
+          }
+          if (!_disposed && _loaded) _showTimerNotification();
+        });
+  }
+
+  Future<({List<Map<String, Object?>> actions, DateTime readUntil})>
+  _getNativeTimerActions() async {
+    final requestedAt = DateTime.now();
+    final batch = await _platform?.getTimerActionBatch();
+    final actions = (batch?.actions ?? <Map<String, Object?>>[]).toList();
+    actions.sort((a, b) => _nativeActionId(a).compareTo(_nativeActionId(b)));
+    return (
+      actions: actions,
+      readUntil: batch == null
+          ? requestedAt
+          : DateTime.fromMillisecondsSinceEpoch(batch.readAtMillis),
+    );
+  }
+
+  static int _nativeActionId(Map<String, Object?> action) {
+    final id = action['id'];
+    return id is int && id > 0 ? id : 0;
+  }
+
+  static DateTime? _nativeActionTime(Map<String, Object?> action) {
+    final millis = action['atMillis'];
+    final session = action['sessionId'];
+    if (_nativeActionId(action) == 0 ||
+        millis is! int ||
+        millis < -8640000000000000 ||
+        millis > 8640000000000000 ||
+        action['paused'] is! bool ||
+        session is! String ||
+        session.isEmpty) {
+      return null;
+    }
+    return DateTime.fromMillisecondsSinceEpoch(millis);
+  }
+
+  Future<void> _applyNativeTimerActions(
+    List<Map<String, Object?>> actions,
+    DateTime readUntil,
+  ) async {
+    final wasActive = phase != TimerPhase.idle;
+    var changed = false;
+    var throughId = _lastNativeActionId;
+    for (final action in actions) {
+      final id = _nativeActionId(action);
+      if (id <= throughId) continue;
+      final at = _nativeActionTime(action);
+      if (at != null &&
+          action['sessionId'] == _timerSessionId &&
+          _sessionStartedAt != null &&
+          !at.isBefore(_sessionStartedAt!)) {
+        changed = _advanceTimerUntil(at) || changed;
+        if (phase != TimerPhase.idle && action['paused'] != isPaused) {
+          _setTimerPaused(action['paused']! as bool, at);
+          changed = true;
+        }
+      }
+      throughId = id;
+    }
+    // Native actions appended after this read must precede later phase changes.
+    changed = _advanceTimerUntil(readUntil) || changed;
+    _lastNativeActionId = throughId;
+    _nativeCompletionPending =
+        _nativeCompletionPending || (wasActive && phase == TimerPhase.idle);
+    if (changed || actions.isNotEmpty || _nativeCompletionPending) {
+      _schedulePersist();
+      await _pendingPersist;
+      if (throughId > 0) await _platform?.ackTimerActions(throughId);
+      if (_nativeCompletionPending && phase == TimerPhase.idle) {
+        await _platform?.completeTimer();
+        _nativeCompletionPending = false;
+      }
+    }
   }
 
   void stopTimer({bool saveInterrupted = true}) {
@@ -946,20 +1068,25 @@ class AppController extends ChangeNotifier {
   }
 
   void setAppInForeground(bool foreground) {
-    if (foreground) unawaited(refreshSystemAccentColor());
+    if (_disposed) return;
+    if (foreground) {
+      unawaited(refreshSystemAccentColor());
+      unawaited(refreshNativeTimerActions().catchError((Object _) {}));
+    }
     if (_appInForeground == foreground) return;
     _appInForeground = foreground;
     if (foreground) {
       unawaited(_platform?.hideFloatingTimer());
-      if (countUp || isPaused) _showTimerNotification();
     } else {
+      _ticker?.cancel();
+      _updateRemaining();
       _showFloatingTimer();
     }
   }
 
   void _startTicker() {
     _ticker?.cancel();
-    if (isPaused) return;
+    if (phase == TimerPhase.idle || isPaused || !_appInForeground) return;
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       _updateRemaining();
       if (!countUp && remainingSeconds <= 0) {
@@ -970,17 +1097,21 @@ class AppController extends ChangeNotifier {
     });
   }
 
-  void _updateRemaining() {
+  void _updateRemaining([DateTime? at]) {
     final target = _targetEndAt;
     if (target == null) return;
     final milliseconds = target
-        .difference(_pausedAt ?? DateTime.now())
+        .difference(_pausedAt ?? at ?? DateTime.now())
         .inMilliseconds;
     _remainingSeconds = milliseconds <= 0 ? 0 : (milliseconds / 1000).ceil();
   }
 
-  void _completeTimer() {
+  void _completeTimer({bool forTesting = false}) {
     if (countUp || isPaused) return;
+    if (_platform != null && !forTesting) {
+      unawaited(refreshNativeTimerActions().catchError((Object _) {}));
+      return;
+    }
     _ticker?.cancel();
     final endedAt = _targetEndAt ?? DateTime.now();
     final finished = _advanceTimerPhase(endedAt);
@@ -1063,13 +1194,14 @@ class AppController extends ChangeNotifier {
 
   @visibleForTesting
   void completeCurrentPhaseForTesting() {
-    if (phase != TimerPhase.idle) _completeTimer();
+    if (phase != TimerPhase.idle) _completeTimer(forTesting: true);
   }
 
   void _resetTimer() {
     _phase = TimerPhase.idle;
     _remainingSeconds = currentPhaseSeconds;
     _sessionStartedAt = null;
+    _timerSessionId = null;
     _targetEndAt = null;
     _pausedAt = null;
     _pausedDuration = Duration.zero;
@@ -1103,6 +1235,11 @@ class AppController extends ChangeNotifier {
     final start = timerData['sessionStartedAt'] as String?;
     final target = timerData['targetEndAt'] as String?;
     _sessionStartedAt = start == null ? null : DateTime.tryParse(start);
+    _timerSessionId = timerData['sessionId'] as String? ?? start;
+    final lastActionId = timerData['lastNativeActionId'];
+    _lastNativeActionId = lastActionId is int && lastActionId > 0
+        ? lastActionId
+        : 0;
     _targetEndAt = target == null ? null : DateTime.tryParse(target);
     final pausedAt = timerData['pausedAt'] as String?;
     _pausedAt = pausedAt == null ? null : DateTime.tryParse(pausedAt);
@@ -1136,27 +1273,18 @@ class AppController extends ChangeNotifier {
         Duration(seconds: remainingSeconds),
       );
     }
-    if (isPaused || countUp) {
-      _updateRemaining();
-      _startTicker();
-      _showTimerNotification();
-    } else {
-      _resumeRestoredTimer();
-    }
   }
 
-  void _resumeRestoredTimer() {
-    final now = DateTime.now();
+  bool _advanceTimerUntil(DateTime at) {
+    if (countUp || isPaused) return false;
+    var changed = false;
     while (phase != TimerPhase.idle &&
         _targetEndAt != null &&
-        !_targetEndAt!.isAfter(now)) {
+        !_targetEndAt!.isAfter(at)) {
+      changed = true;
       if (_advanceTimerPhase(_targetEndAt!)) break;
     }
-    if (phase != TimerPhase.idle) {
-      _updateRemaining();
-      _startTicker();
-      _showTimerNotification();
-    }
+    return changed;
   }
 
   List<FocusCategory> _orderedCategories({required bool archived}) {
@@ -1286,6 +1414,8 @@ class AppController extends ChangeNotifier {
       'phase': phase.name,
       'remainingSeconds': remainingSeconds,
       'sessionStartedAt': _sessionStartedAt?.toIso8601String(),
+      'sessionId': _timerSessionId,
+      'lastNativeActionId': _lastNativeActionId,
       'targetEndAt': _targetEndAt?.toIso8601String(),
       'pausedAt': _pausedAt?.toIso8601String(),
       'pausedMilliseconds': _pausedDuration.inMilliseconds,
@@ -1317,6 +1447,8 @@ class AppController extends ChangeNotifier {
       'phase': TimerPhase.idle.name,
       'remainingSeconds': 25 * 60,
       'sessionStartedAt': null,
+      'sessionId': null,
+      'lastNativeActionId': 0,
       'targetEndAt': null,
       'pausedAt': null,
       'pausedMilliseconds': 0,
@@ -1360,6 +1492,8 @@ class AppController extends ChangeNotifier {
       'phase': TimerPhase.idle.name,
       'remainingSeconds': 25 * 60,
       'sessionStartedAt': null,
+      'sessionId': null,
+      'lastNativeActionId': 0,
       'targetEndAt': null,
       'pausedAt': null,
       'pausedMilliseconds': 0,
@@ -1411,6 +1545,7 @@ class AppController extends ChangeNotifier {
     _logs.clear();
     _plans.clear();
     _phase = TimerPhase.idle;
+    _lastNativeActionId = 0;
     _countUp = false;
     _plannedMinutes = 25;
     _timerPresets
@@ -1427,6 +1562,7 @@ class AppController extends ChangeNotifier {
     _currentGroup = 1;
     _selectedCategoryId = _categories.first.id;
     _sessionStartedAt = null;
+    _timerSessionId = null;
     _targetEndAt = null;
     _pausedAt = null;
     _pausedDuration = Duration.zero;
@@ -1516,6 +1652,19 @@ class AppController extends ChangeNotifier {
   static AppThemePreference _parseThemePreference(Object? value) =>
       AppThemePreference.values.asNameMap()[value] ?? AppThemePreference.system;
 
+  int? get _timerTimeBaseMillis {
+    if (isPaused) {
+      final frozen = countUp
+          ? _pausedAt!.difference(_sessionStartedAt!) - _pausedDuration
+          : _targetEndAt!.difference(_pausedAt!);
+      return DateTime.now().millisecondsSinceEpoch +
+          (countUp ? -1 : 1) * (frozen.isNegative ? 0 : frozen.inMilliseconds);
+    }
+    return countUp
+        ? _sessionStartedAt?.add(_pausedDuration).millisecondsSinceEpoch
+        : _targetEndAt?.millisecondsSinceEpoch;
+  }
+
   void _showTimerNotification() {
     final category = selectedCategory;
     if (category == null || phase == TimerPhase.idle) return;
@@ -1528,6 +1677,8 @@ class AppController extends ChangeNotifier {
         countUp: countUp,
         elapsedSeconds: elapsedSeconds,
         paused: isPaused,
+        sessionId: _timerSessionId,
+        timeBaseMillis: _timerTimeBaseMillis,
         phase: phase.name,
         currentCycle: currentCycle,
         cycleCount: cycleCount,
@@ -1562,6 +1713,8 @@ class AppController extends ChangeNotifier {
         countUp: countUp,
         elapsedSeconds: elapsedSeconds,
         paused: isPaused,
+        sessionId: _timerSessionId,
+        timeBaseMillis: _timerTimeBaseMillis,
       ),
     );
   }
@@ -1595,6 +1748,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _ticker?.cancel();
     _midnightRefresh?.cancel();
     webDav?.dispose();

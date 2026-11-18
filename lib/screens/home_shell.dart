@@ -38,6 +38,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     widget.controller.addListener(_handleWidgetTimerNavigation);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final state = WidgetsBinding.instance.lifecycleState;
+      widget.controller.setAppInForeground(
+        state == null || state == AppLifecycleState.resumed,
+      );
       _refreshNotificationStatus(requestOnFirstOpen: true);
     });
   }
@@ -62,8 +67,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       widget.controller.setAppInForeground(true);
       _handleAppResumed();
-    } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
+    } else {
       widget.controller.setAppInForeground(false);
     }
   }

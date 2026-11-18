@@ -1,8 +1,11 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../controllers/app_controller.dart';
+import '../models/daily_plan.dart';
+import '../models/time_log.dart';
 import '../ui/ui_helpers.dart';
 import 'today_screen.dart';
 
@@ -18,7 +21,13 @@ class InsightsScreen extends StatefulWidget {
 }
 
 class _InsightsScreenState extends State<InsightsScreen> {
-  DateTime _selectedDate = DateTime.now();
+  DateTime _selectedDate = DateUtils.dateOnly(DateTime.now());
+  late DateTime _displayedMonth = DateTime(
+    _selectedDate.year,
+    _selectedDate.month,
+  );
+  final DateTime _firstDate = DateTime(2020);
+  final DateTime _lastDate = lastCalendarDate();
   _StatsPeriod _period = _StatsPeriod.day;
 
   @override
@@ -33,26 +42,17 @@ class _InsightsScreenState extends State<InsightsScreen> {
         .where((plan) => plan.occursOn(_selectedDate))
         .toList();
     final planStats = _planOccurrenceStats(widget.controller, range);
-    final secondsByCategory = <String, int>{};
-    for (final log in logs) {
-      secondsByCategory.update(
-        log.categoryId,
-        (seconds) => seconds + log.actualSeconds,
-        ifAbsent: () => log.actualSeconds,
-      );
-    }
-    final total = secondsByCategory.values.fold(0, (sum, value) => sum + value);
-    final categories = widget.controller.categories
-        .where((category) => secondsByCategory.containsKey(category.id))
-        .toList();
-    final slices = categories
-        .map(
-          (category) => (
-            seconds: secondsByCategory[category.id]!,
-            color: Color(category.colorValue),
-          ),
-        )
-        .toList();
+    final categorySeconds = _categorySeconds(logs);
+    final total = categorySeconds.fold(0, (sum, entry) => sum + entry.seconds);
+    final slices = _slices(categorySeconds);
+    final monthEnd = DateTime(_displayedMonth.year, _displayedMonth.month + 1);
+    final dailySeconds = insightsDailyCategorySeconds(
+      widget.controller.logs.where(
+        (log) =>
+            !log.startedAt.isBefore(_displayedMonth) &&
+            log.startedAt.isBefore(monthEnd),
+      ),
+    );
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
@@ -64,21 +64,13 @@ class _InsightsScreenState extends State<InsightsScreen> {
           style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 16),
-        Card(
-          color: theme.colorScheme.surfaceContainerLowest,
-          child: CalendarDatePicker(
-            initialDate: _selectedDate,
-            firstDate: DateTime(2020),
-            lastDate: DateTime(DateTime.now().year + 5),
-            onDateChanged: (date) => setState(() => _selectedDate = date),
-          ),
-        ),
+        _buildCalendar(context, dailySeconds),
         const SizedBox(height: 20),
         Row(
           children: [
             Expanded(
               child: Text(
-                '${_selectedDate.month}月${_selectedDate.day}日计划',
+                '${_chineseDate(_selectedDate)}计划',
                 style: theme.textTheme.titleLarge,
               ),
             ),
@@ -146,14 +138,14 @@ class _InsightsScreenState extends State<InsightsScreen> {
         const SizedBox(height: 20),
         Text('分类统计', style: theme.textTheme.titleLarge),
         const SizedBox(height: 10),
-        if (secondsByCategory.isEmpty)
+        if (categorySeconds.isEmpty)
           Text(
             '这个周期还没有专注记录',
             style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
           )
         else ...[
           Semantics(
-            label: '分类专注时间占比环形图',
+            label: '分类专注时间占比环形图，${_percentageLabel(categorySeconds)}',
             child: Center(
               child: SizedBox.square(
                 dimension: 180,
@@ -161,6 +153,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   alignment: Alignment.center,
                   children: [
                     CustomPaint(
+                      key: const Key('insights-category-ring'),
                       size: const Size.square(180),
                       painter: _DonutChartPainter(slices),
                     ),
@@ -182,20 +175,28 @@ class _InsightsScreenState extends State<InsightsScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          ...categories.map((category) {
-            final seconds = secondsByCategory[category.id]!;
-            final percentage = seconds * 100 / total;
+          ...categorySeconds.map((entry) {
+            final category = widget.controller.categoryById(entry.categoryId);
+            final color = _categoryColor(entry.categoryId);
+            final percentage = entry.seconds * 100 / total;
             return Card(
               color: theme.colorScheme.surfaceContainerLowest,
               child: ListTile(
-                leading: CategoryAvatar(category: category),
-                title: Text(widget.controller.categoryPath(category)),
+                key: ValueKey('insights-category-${entry.categoryId}'),
+                leading: category == null
+                    ? CircleAvatar(
+                        backgroundColor: color.withValues(alpha: 0.14),
+                        child: Icon(Icons.help_outline_rounded, color: color),
+                      )
+                    : CategoryAvatar(category: category),
+                title: Text(_categoryLabel(entry.categoryId)),
                 subtitle: LinearProgressIndicator(
-                  value: seconds / total,
-                  color: Color(category.colorValue),
+                  value: entry.seconds / total,
+                  color: color,
                 ),
                 trailing: Text(
-                  '${percentage.toStringAsFixed(1)}%\n${formatMinutes(seconds)}',
+                  '${percentage.toStringAsFixed(1)}%\n'
+                  '${formatMinutes(entry.seconds)}',
                   textAlign: TextAlign.end,
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
@@ -206,7 +207,295 @@ class _InsightsScreenState extends State<InsightsScreen> {
       ],
     );
   }
+
+  Widget _buildCalendar(
+    BuildContext context,
+    Map<DateTime, List<({String categoryId, int seconds})>> dailySeconds,
+  ) {
+    final theme = Theme.of(context);
+    final previous = DateTime(_displayedMonth.year, _displayedMonth.month - 1);
+    final next = DateTime(_displayedMonth.year, _displayedMonth.month + 1);
+    final offset = _displayedMonth.weekday - DateTime.monday;
+    final days = DateUtils.getDaysInMonth(
+      _displayedMonth.year,
+      _displayedMonth.month,
+    );
+    const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
+
+    return Card(
+      key: const Key('insights-calendar'),
+      color: theme.colorScheme.surfaceContainerLowest,
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: math.max(352.0, constraints.maxWidth),
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: '上一月',
+                        constraints: const BoxConstraints.tightFor(
+                          width: 48,
+                          height: 48,
+                        ),
+                        onPressed: previous.isBefore(_firstDate)
+                            ? null
+                            : () => setState(() => _displayedMonth = previous),
+                        icon: const Icon(Icons.chevron_left_rounded),
+                      ),
+                      Expanded(
+                        child: Tooltip(
+                          message: '选择年月与日期',
+                          child: TextButton(
+                            key: const Key('insights-month-picker'),
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                            ),
+                            onPressed: _pickCalendarDate,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    '${_displayedMonth.year}年${_displayedMonth.month}月',
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.arrow_drop_down_rounded,
+                                  size: 20,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '下一月',
+                        constraints: const BoxConstraints.tightFor(
+                          width: 48,
+                          height: 48,
+                        ),
+                        onPressed: next.isAfter(_lastDate)
+                            ? null
+                            : () => setState(() => _displayedMonth = next),
+                        icon: const Icon(Icons.chevron_right_rounded),
+                      ),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                        ),
+                        onPressed: () => _selectDate(DateTime.now()),
+                        child: const Text('今天'),
+                      ),
+                    ],
+                  ),
+                  Table(
+                    children: [
+                      TableRow(
+                        children: weekdays
+                            .map(
+                              (day) => Semantics(
+                                label: '星期$day',
+                                excludeSemantics: true,
+                                child: SizedBox(
+                                  height: 32,
+                                  child: Center(child: Text(day)),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                      for (var row = 0; row < (offset + days + 6) ~/ 7; row++)
+                        TableRow(
+                          children: List.generate(7, (column) {
+                            final day = row * 7 + column - offset + 1;
+                            if (day < 1 || day > days) {
+                              return const SizedBox(height: 48);
+                            }
+                            final date = DateTime(
+                              _displayedMonth.year,
+                              _displayedMonth.month,
+                              day,
+                            );
+                            return _buildCalendarDay(
+                              date,
+                              dailySeconds[date] ?? const [],
+                            );
+                          }),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCalendarDay(
+    DateTime date,
+    List<({String categoryId, int seconds})> seconds,
+  ) {
+    final theme = Theme.of(context);
+    final selected = DateUtils.isSameDay(date, _selectedDate);
+    final today = DateUtils.isSameDay(date, DateTime.now());
+    final dayKey = DailyPlan.dayKey(date);
+    return Semantics(
+      key: ValueKey('insights-day-$dayKey'),
+      label:
+          '${_chineseDate(date)}${today ? '，今天' : ''}，'
+          '${seconds.isEmpty ? '无用时记录' : _percentageLabel(seconds)}',
+      button: true,
+      selected: selected,
+      onTap: () => _selectDate(date),
+      child: ExcludeSemantics(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: () => _selectDate(date),
+          child: SizedBox(
+            height: 48,
+            child: Center(
+              child: SizedBox.square(
+                dimension: 40,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    if (seconds.isNotEmpty)
+                      CustomPaint(
+                        key: ValueKey('insights-ring-$dayKey'),
+                        size: const Size.square(40),
+                        painter: _DonutChartPainter(_slices(seconds)),
+                      ),
+                    Container(
+                      width: 26,
+                      height: 26,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: selected ? theme.colorScheme.primary : null,
+                        border: today
+                            ? Border.all(color: theme.colorScheme.primary)
+                            : null,
+                      ),
+                      child: FittedBox(
+                        child: Text(
+                          '${date.day}',
+                          style: TextStyle(
+                            color: selected
+                                ? theme.colorScheme.onPrimary
+                                : null,
+                            fontWeight: selected || today
+                                ? FontWeight.w700
+                                : null,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _selectDate(DateTime date) => setState(() {
+    _selectedDate = DateUtils.dateOnly(date);
+    _displayedMonth = DateTime(date.year, date.month);
+  });
+
+  Future<void> _pickCalendarDate() async {
+    final date = await showDatePicker(
+      context: context,
+      initialDate: DateTime(
+        _displayedMonth.year,
+        _displayedMonth.month,
+        math.min(
+          _selectedDate.day,
+          DateUtils.getDaysInMonth(_displayedMonth.year, _displayedMonth.month),
+        ),
+      ),
+      firstDate: _firstDate,
+      lastDate: _lastDate,
+      locale: const Locale('zh', 'CN'),
+      initialDatePickerMode: DatePickerMode.year,
+      helpText: '选择年月与日期',
+    );
+    if (mounted && date != null) _selectDate(date);
+  }
+
+  Color _categoryColor(String id) =>
+      Color(widget.controller.categoryById(id)?.colorValue ?? 0xFF757575);
+
+  String _categoryLabel(String id) {
+    final category = widget.controller.categoryById(id);
+    return category == null
+        ? '未知分类（$id）'
+        : widget.controller.categoryPath(category);
+  }
+
+  List<({int seconds, Color color})> _slices(
+    List<({String categoryId, int seconds})> entries,
+  ) => entries
+      .map(
+        (entry) =>
+            (seconds: entry.seconds, color: _categoryColor(entry.categoryId)),
+      )
+      .toList();
+
+  String _percentageLabel(List<({String categoryId, int seconds})> entries) {
+    final total = entries.fold(0, (sum, entry) => sum + entry.seconds);
+    return entries
+        .map(
+          (entry) =>
+              '${_categoryLabel(entry.categoryId)}占比百分之'
+              '${(entry.seconds * 100 / total).toStringAsFixed(1)}',
+        )
+        .join('，');
+  }
 }
+
+@visibleForTesting
+Map<DateTime, List<({String categoryId, int seconds})>>
+insightsDailyCategorySeconds(Iterable<TimeLog> logs) {
+  final days = <DateTime, List<TimeLog>>{};
+  for (final log in logs) {
+    final startedAt = log.startedAt.toLocal();
+    final date = DateTime(startedAt.year, startedAt.month, startedAt.day);
+    (days[date] ??= []).add(log);
+  }
+  return days.map((date, logs) => MapEntry(date, _categorySeconds(logs)));
+}
+
+List<({String categoryId, int seconds})> _categorySeconds(
+  Iterable<TimeLog> logs,
+) {
+  final seconds = <String, int>{};
+  for (final log in logs) {
+    seconds.update(
+      log.categoryId,
+      (value) => value + log.actualSeconds,
+      ifAbsent: () => log.actualSeconds,
+    );
+  }
+  return [
+    for (final entry in seconds.entries)
+      if (entry.value > 0) (categoryId: entry.key, seconds: entry.value),
+  ]..sort((a, b) {
+    final order = b.seconds.compareTo(a.seconds);
+    return order == 0 ? a.categoryId.compareTo(b.categoryId) : order;
+  });
+}
+
+String _chineseDate(DateTime date) => '${date.year}年${date.month}月${date.day}日';
 
 ({int total, int completed}) _planOccurrenceStats(
   AppController controller,
@@ -260,7 +549,8 @@ class _DonutChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DonutChartPainter oldDelegate) => true;
+  bool shouldRepaint(_DonutChartPainter oldDelegate) =>
+      !listEquals(slices, oldDelegate.slices);
 }
 
 (DateTime, DateTime) _dateRange(DateTime date, _StatsPeriod period) {
@@ -283,10 +573,7 @@ class _DonutChartPainter extends CustomPainter {
 }
 
 String _rangeLabel((DateTime, DateTime) range) {
-  final end = range.$2.subtract(const Duration(days: 1));
-  if (DateUtils.isSameDay(range.$1, end)) {
-    return '${range.$1.month}月${range.$1.day}日';
-  }
-  return '${range.$1.month}月${range.$1.day}日'
-      ' – ${end.month}月${end.day}日';
+  final end = DateTime(range.$2.year, range.$2.month, range.$2.day - 1);
+  if (DateUtils.isSameDay(range.$1, end)) return _chineseDate(range.$1);
+  return '${_chineseDate(range.$1)} – ${_chineseDate(end)}';
 }

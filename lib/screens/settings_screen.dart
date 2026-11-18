@@ -64,21 +64,28 @@ class _SettingsScreenState extends State<SettingsScreen>
           Text('主题', style: theme.textTheme.titleLarge),
           const SizedBox(height: 10),
           SegmentedButton<AppThemePreference>(
+            expandedInsets: EdgeInsets.zero,
             segments: const [
               ButtonSegment(
                 value: AppThemePreference.system,
-                icon: Icon(Icons.settings_suggest_outlined),
-                label: Text('跟随系统'),
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('跟随系统', maxLines: 1, softWrap: false),
+                ),
               ),
               ButtonSegment(
                 value: AppThemePreference.light,
-                icon: Icon(Icons.light_mode_outlined),
-                label: Text('浅色'),
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('浅色', maxLines: 1, softWrap: false),
+                ),
               ),
               ButtonSegment(
                 value: AppThemePreference.dark,
-                icon: Icon(Icons.dark_mode_outlined),
-                label: Text('纯黑'),
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('纯黑', maxLines: 1, softWrap: false),
+                ),
               ),
             ],
             selected: {widget.controller.themePreference},
@@ -101,6 +108,41 @@ class _SettingsScreenState extends State<SettingsScreen>
               if (mounted) setState(() {});
             },
           ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (value, name) in const [
+                (AppController.defaultAccentColorValue, '番茄红'),
+                (0xFFF59E0B, '橙色'),
+                (0xFF19A974, '绿色'),
+                (0xFF138DAB, '青色'),
+                (0xFF4D7CFE, '蓝色'),
+                (0xFF8B5CF6, '紫色'),
+              ])
+                IconButton.filled(
+                  key: Key('settings-accent-$value'),
+                  tooltip: name,
+                  isSelected:
+                      !widget.controller.useSystemAccentColor &&
+                      widget.controller.accentColorValue == value,
+                  onPressed: () {
+                    widget.controller.setAccentColor(value);
+                    setState(() {});
+                  },
+                  style: IconButton.styleFrom(
+                    backgroundColor: Color(value),
+                    foregroundColor: Color(value).computeLuminance() > 0.4
+                        ? Colors.black
+                        : Colors.white,
+                    shape: const CircleBorder(),
+                  ),
+                  icon: const SizedBox.square(dimension: 20),
+                  selectedIcon: const Icon(Icons.check_rounded, size: 20),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(

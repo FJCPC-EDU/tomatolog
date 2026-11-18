@@ -21,11 +21,12 @@ class TimerScreen extends StatelessWidget {
     final canSetMinutes = isIdle && !controller.countUp;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('专注计时', style: theme.textTheme.headlineSmall),
+          const SizedBox(height: 4),
           Text(
             isIdle
                 ? '选择一件事，然后只做这一件事。'
@@ -36,9 +37,9 @@ class TimerScreen extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 16),
           _CategoryPicker(controller: controller),
-          const SizedBox(height: 12),
+          const SizedBox(height: 24),
           Center(
             child: Semantics(
               label:
@@ -70,14 +71,26 @@ class TimerScreen extends StatelessWidget {
                       Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Text(
-                            formatClock(controller.timerSeconds),
-                            key: const Key('timer-clock'),
-                            style: theme.textTheme.displaySmall?.copyWith(
-                              fontSize: 42,
-                              height: 1,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -2,
+                          Flexible(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 40,
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  formatClock(controller.timerSeconds),
+                                  key: const Key('timer-clock'),
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: theme.textTheme.displaySmall?.copyWith(
+                                    fontSize: 42,
+                                    height: 1,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -2,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                           if (!isIdle) ...[
@@ -157,12 +170,23 @@ class TimerScreen extends StatelessWidget {
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const SizedBox(
+                                    SizedBox(
                                       width: 72,
-                                      child: Text(
-                                        '正计时',
-                                        textAlign: TextAlign.left,
-                                        style: TextStyle(fontSize: 12),
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            minWidth: 72,
+                                          ),
+                                          child: const Text(
+                                            '正计时',
+                                            textAlign: TextAlign.left,
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            style: TextStyle(fontSize: 12),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                     Semantics(
@@ -197,10 +221,25 @@ class TimerScreen extends StatelessWidget {
                                   children: [
                                     SizedBox(
                                       width: 72,
-                                      child: Text(
-                                        controller.countUp ? '悬浮正计时' : '悬浮倒计时',
-                                        textAlign: TextAlign.left,
-                                        style: const TextStyle(fontSize: 12),
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            minWidth: 72,
+                                          ),
+                                          child: Text(
+                                            controller.countUp
+                                                ? '悬浮正计时'
+                                                : '悬浮倒计时',
+                                            textAlign: TextAlign.left,
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                     Transform.scale(
@@ -226,7 +265,7 @@ class TimerScreen extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 24),
           if (isIdle) ...[
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -235,25 +274,32 @@ class TimerScreen extends StatelessWidget {
                   (entry) => Expanded(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 2),
-                      child: GestureDetector(
-                        onLongPress: () =>
-                            _renamePreset(context, entry.$1, entry.$2.name),
-                        child: ChoiceChip(
-                          label: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              '${entry.$2.name} ${entry.$2.countUp ? '正计时' : '${entry.$2.minutes}分'}',
+                      child: Tooltip(
+                        message: '长按修改配置名',
+                        triggerMode: TooltipTriggerMode.manual,
+                        child: GestureDetector(
+                          onLongPress: () =>
+                              _renamePreset(context, entry.$1, entry.$2.name),
+                          child: ChoiceChip(
+                            key: Key('timer-preset-${entry.$1}'),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                '${entry.$2.name} ${entry.$2.countUp ? '正计时' : '${entry.$2.minutes}分'}',
+                                maxLines: 1,
+                                softWrap: false,
+                              ),
                             ),
+                            labelPadding: const EdgeInsets.symmetric(
+                              horizontal: 3,
+                            ),
+                            selected:
+                                controller.activeTimerPresetIndex == entry.$1,
+                            onSelected: (_) =>
+                                controller.selectTimerPreset(entry.$1),
+                            visualDensity: VisualDensity.compact,
+                            showCheckmark: false,
                           ),
-                          labelPadding: const EdgeInsets.symmetric(
-                            horizontal: 3,
-                          ),
-                          selected:
-                              controller.activeTimerPresetIndex == entry.$1,
-                          onSelected: (_) =>
-                              controller.selectTimerPreset(entry.$1),
-                          visualDensity: VisualDensity.compact,
-                          showCheckmark: false,
                         ),
                       ),
                     ),
@@ -261,7 +307,16 @@ class TimerScreen extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
+            Center(
+              child: Text(
+                '长按修改配置名',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
             if (controller.countUp)
               const Center(child: Text('正计时不限时，结束时保存，不自动进入休息。'))
             else
@@ -478,15 +533,21 @@ class _CounterTile extends StatelessWidget {
               onPressed: enabled ? onDecrease : null,
               icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
             ),
-            SizedBox(
-              width: 58,
-              child: Text(
-                '$value $suffix',
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+            Flexible(
+              child: SizedBox(
+                width: 58,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '$value $suffix',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -512,11 +573,17 @@ Future<void> showTimerEndDialog(
   AppController controller,
 ) async {
   if (controller.phase == TimerPhase.idle) return;
-  final wasPaused = controller.isPaused;
+  await controller.refreshNativeTimerActions();
+  if (!context.mounted || controller.phase == TimerPhase.idle) return;
+  var wasPaused = controller.isPaused;
   if (!wasPaused) {
     controller.toggleTimerPause();
-    if (controller.phase == TimerPhase.idle) return;
-    if (!controller.isPaused) controller.toggleTimerPause();
+    if (!controller.isPaused) {
+      await controller.refreshNativeTimerActions();
+      if (!context.mounted || controller.phase == TimerPhase.idle) return;
+      wasPaused = controller.isPaused;
+      if (!wasPaused) controller.toggleTimerPause();
+    }
   }
   final choice = await showDialog<_TimerEndChoice>(
     context: context,

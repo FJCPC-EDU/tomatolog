@@ -281,7 +281,13 @@ Future<void> showPlanDialog(
     initialDate.month,
     initialDate.day,
   );
-  var endDate = startDate.add(const Duration(days: 29));
+  final lastDate = lastCalendarDate();
+  final defaultEndDate = DateTime(
+    startDate.year,
+    startDate.month,
+    startDate.day + 29,
+  );
+  var endDate = defaultEndDate.isAfter(lastDate) ? lastDate : defaultEndDate;
   final minutesController = TextEditingController(text: '25');
   var categoryId =
       controller.selectedCategoryId ?? controller.activeCategories.first.id;
@@ -415,6 +421,6 @@ Future<DateTime?> _pickDate(BuildContext context, DateTime initialDate) {
     context: context,
     initialDate: initialDate,
     firstDate: DateTime(2020),
-    lastDate: DateTime(DateTime.now().year + 5),
+    lastDate: lastCalendarDate(),
   );
 }

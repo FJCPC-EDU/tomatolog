@@ -808,7 +808,15 @@ void main() {
 
       controller.setAppInForeground(true);
       await pumpEventQueue(times: 20);
-      expect(calls.last.method, 'hideFloatingTimer');
+      expect(
+        calls.where((call) => call.method == 'hideFloatingTimer'),
+        hasLength(1),
+      );
+      expect(
+        calls.where((call) => call.method == 'showFloatingTimer'),
+        hasLength(1),
+      );
+      expect(calls.last.method, 'showTimer');
       controller.stopTimer(saveInterrupted: false);
       controller.dispose();
     },

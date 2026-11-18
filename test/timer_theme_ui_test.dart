@@ -388,4 +388,11 @@ class _SystemAccentPlatform extends AppPlatformService {
 
   @override
   Future<int?> getSystemAccentColor() async => color;
+
+  @override
+  Future<({List<Map<String, Object?>> actions, int readAtMillis})>
+  getTimerActionBatch() async => (
+    actions: <Map<String, Object?>>[],
+    readAtMillis: DateTime.now().millisecondsSinceEpoch,
+  );
 }

@@ -50,6 +50,8 @@ Widget categoryIconWidget(String key, {required Color color, double? size}) {
   );
 }
 
+DateTime lastCalendarDate() => DateTime(DateTime.now().year + 5, 12, 31);
+
 String twoDigits(int value) => value.toString().padLeft(2, '0');
 
 String formatClock(int seconds) {

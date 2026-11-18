@@ -21,7 +21,7 @@ void main() {
         MemoryAppStorage(),
         AppPlatformService(),
       );
-      await controller.load();
+      await tester.runAsync(controller.load);
 
       await tester.pumpWidget(TomatoLogApp(controller: controller));
       await tester.pumpAndSettle();
@@ -309,7 +309,7 @@ void main() {
     tester,
   ) async {
     final controller = AppController(MemoryAppStorage(), AppPlatformService());
-    await controller.load();
+    await tester.runAsync(controller.load);
     controller.addCategory(
       name: '子任务',
       colorValue: 0xFF81C784,

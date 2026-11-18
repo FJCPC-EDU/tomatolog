@@ -8,7 +8,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
-import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.view.WindowInsets
@@ -26,7 +25,6 @@ class MainActivity : FlutterActivity() {
     private val backupExportRequest = 28
     private val stopTimerAction = "com.mawj.tomatolog.STOP_TIMER"
     private var pendingNotification: TimerNotification? = null
-    private var pendingNotificationTimeBase = 0L
     private var notificationPermissionResult: MethodChannel.Result? = null
     private var backgroundResult: MethodChannel.Result? = null
     private var backupExportResult: MethodChannel.Result? = null
@@ -34,6 +32,7 @@ class MainActivity : FlutterActivity() {
     private var platformChannel: MethodChannel? = null
     private var notificationActionsReady = false
     private var widgetActionsReady = false
+    private var timerActionsListener: (() -> Unit)? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -43,6 +42,10 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "tomatolog/platform",
         )
+        timerActionsListener = {
+            if (notificationActionsReady) platformChannel?.invokeMethod("timerActionsChanged", null)
+        }
+        TimerNotificationService.timerActionsChanged = timerActionsListener
         platformChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "showToast" -> {
@@ -71,6 +74,20 @@ class MainActivity : FlutterActivity() {
                     notificationActionsReady = true
                     result.success(consumeNotificationAction())
                 }
+                "getTimerActions" -> result.success(TimerNotificationService.getTimerActionBatch(this))
+                "ackTimerActions" -> {
+                    val throughId = when (val value = call.arguments) {
+                        is Int -> value.toLong()
+                        is Long -> value
+                        else -> null
+                    }
+                    if (throughId == null || throughId < 0L) {
+                        result.error("invalid_action_id", "动作编号无效", null)
+                    } else {
+                        TimerNotificationService.ackTimerActions(this, throughId)
+                        result.success(null)
+                    }
+                }
                 "getSystemAccentColor" -> result.success(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         getColor(android.R.color.system_accent1_500).toLong() and 0xffffffffL
@@ -97,6 +114,10 @@ class MainActivity : FlutterActivity() {
                         countUp = call.argument<Boolean>("countUp") ?: false,
                         elapsedSeconds = call.argument<Int>("elapsedSeconds") ?: 0,
                         paused = call.argument<Boolean>("paused") ?: false,
+                        sessionId = call.argument<String>("sessionId"),
+                        timeBaseMillis = call.argument<Number>("timeBaseMillis")?.toLong(),
+                        snapshotAtMillis = call.argument<Number>("snapshotAtMillis")?.toLong()
+                            ?: System.currentTimeMillis(),
                     )
                     result.success(null)
                 }
@@ -171,6 +192,10 @@ class MainActivity : FlutterActivity() {
                             countUp = call.argument<Boolean>("countUp") ?: false,
                             elapsedSeconds = call.argument<Int>("elapsedSeconds") ?: 0,
                             paused = call.argument<Boolean>("paused") ?: false,
+                            sessionId = call.argument<String>("sessionId").orEmpty(),
+                            timeBaseMillis = call.argument<Number>("timeBaseMillis")?.toLong(),
+                            snapshotAtMillis = call.argument<Number>("snapshotAtMillis")?.toLong()
+                                ?: System.currentTimeMillis(),
                         ),
                     )
                     result.success(null)
@@ -182,6 +207,7 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "completeTimer" -> {
+                    pendingNotification = null
                     TimerNotificationService.complete(this)
                     FloatingTimerService.hide(this)
                     result.success(null)
@@ -189,6 +215,16 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        if (TimerNotificationService.timerActionsChanged === timerActionsListener) {
+            TimerNotificationService.timerActionsChanged = null
+        }
+        notificationActionsReady = false
+        platformChannel = null
+        timerActionsListener = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -404,12 +440,6 @@ class MainActivity : FlutterActivity() {
         ) {
             val shouldRequest = pendingNotification == null
             pendingNotification = notification
-            pendingNotificationTimeBase = timerTimeBase(
-                SystemClock.elapsedRealtime(),
-                notification.remainingSeconds,
-                notification.countUp,
-                notification.elapsedSeconds,
-            )
             if (shouldRequest) requestNotificationPermission()
             return
         }
@@ -429,13 +459,7 @@ class MainActivity : FlutterActivity() {
         pendingNotification = null
         val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         if (granted && notification != null) {
-            val timer = if (notification.countUp && !notification.paused) {
-                notification.copy(
-                    elapsedSeconds = ((SystemClock.elapsedRealtime() - pendingNotificationTimeBase) / 1000L)
-                        .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
-                )
-            } else notification
-            TimerNotificationService.show(this, timer)
+            TimerNotificationService.show(this, notification)
         }
     }
 

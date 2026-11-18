@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'controllers/app_controller.dart';
 import 'screens/home_shell.dart';
@@ -10,7 +11,7 @@ import 'services/app_storage.dart';
 import 'services/webdav_sync_manager.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  final binding = WidgetsFlutterBinding.ensureInitialized();
   final platform = AppPlatformService();
   final webDav = WebDavSyncManager();
   await webDav.load();
@@ -20,21 +21,27 @@ Future<void> main() async {
     webDav,
   );
   final navigatorKey = GlobalKey<NavigatorState>();
+  controller.setAppInForeground(
+    binding.lifecycleState == null ||
+        binding.lifecycleState == AppLifecycleState.resumed,
+  );
   await controller.load();
   await platform.listenForNotificationActions(
     () {
-      controller.openTimer();
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        final context = navigatorKey.currentContext;
-        if (context != null) await showTimerEndDialog(context, controller);
-      });
+      unawaited(
+        controller.refreshNativeTimerActions().then((_) {
+          controller.openTimer();
+          WidgetsBinding.instance.addPostFrameCallback((_) async {
+            final context = navigatorKey.currentContext;
+            if (context != null) await showTimerEndDialog(context, controller);
+          });
+        }),
+      );
     },
     onOpenPlan: controller.openPlanTimer,
     onOpenTimer: controller.openTimer,
-    onPause: () {
-      controller.toggleTimerPause();
-      controller.openTimer();
-    },
+    onPause: controller.toggleTimerPause,
+    onTimerActions: controller.refreshNativeTimerActions,
   );
   runApp(TomatoLogApp(controller: controller, navigatorKey: navigatorKey));
   unawaited(webDav.runAutomaticTasks());
@@ -83,6 +90,13 @@ class _TomatoLogAppState extends State<TomatoLogApp> {
       navigatorKey: widget.navigatorKey,
       debugShowCheckedModeBanner: false,
       title: '番茄日志',
+      locale: const Locale('zh', 'CN'),
+      supportedLocales: const [Locale('zh', 'CN')],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       themeMode: switch (_preference) {
         AppThemePreference.system => ThemeMode.system,
         AppThemePreference.light => ThemeMode.light,

@@ -53,9 +53,18 @@ class FloatingTimerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            actionShow -> showTimer(intent)
+            actionShow -> {
+                val generation = intent.getLongExtra(extraGeneration, -1L)
+                val wanted = preferences(this).getBoolean("wanted", false)
+                if (wanted && visibilityGeneration == 0L &&
+                    (flags and (START_FLAG_REDELIVERY or START_FLAG_RETRY)) != 0
+                ) visibilityGeneration = generation
+                if (wanted && generation == visibilityGeneration) {
+                    showTimer(intent)
+                } else if (floatingView == null) stopSelf(startId)
+            }
         }
-        return START_NOT_STICKY
+        return START_REDELIVER_INTENT
     }
 
     override fun onDestroy() {
@@ -71,19 +80,36 @@ class FloatingTimerService : Service() {
             stopSelf()
             return
         }
+        val now = System.currentTimeMillis()
+        val sessionId = intent.getStringExtra(extraSessionId)
+        val active = TimerNotificationService.readTimer(this)
+        if (TimerNotificationService.isTimerSnapshotEnded(this, sessionId,
+                intent.getLongExtra(extraSnapshotAt, now)) ||
+            (active != null && !sessionId.isNullOrEmpty() && sessionId != active.notification.sessionId)
+        ) {
+            if (floatingView == null) stopSelf()
+            return
+        }
         if (!::windowManager.isInitialized) {
             windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         }
         floatingView?.let { windowManager.removeView(it) }
         burnInHandler.removeCallbacks(burnInMove)
 
+        if (active != null) {
+            val timer = active.displayAt(now)
+            intent.putExtra(extraRemaining, timer.remainingSeconds)
+                .putExtra(extraElapsedSeconds, timer.elapsedSeconds)
+                .putExtra(extraCountUp, timer.countUp).putExtra(extraPaused, timer.paused)
+                .putExtra(extraTimeBase, active.timeBaseWallClock)
+                .putExtra(extraCategory, timer.displayCategory)
+        }
         val remainingSeconds = intent.getIntExtra(extraRemaining, 0).coerceAtLeast(0)
         val countUp = intent.getBooleanExtra(extraCountUp, false)
         val elapsedSeconds = intent.getIntExtra(extraElapsedSeconds, 0).coerceAtLeast(0)
-        val timeBase = intent.getLongExtra(
-            extraTimeBase,
-            timerTimeBase(SystemClock.elapsedRealtime(), remainingSeconds, countUp, elapsedSeconds),
-        )
+        val wallClockBase = intent.getLongExtra(extraTimeBase,
+            timerTimeBase(now, remainingSeconds, countUp, elapsedSeconds))
+        val timeBase = SystemClock.elapsedRealtime() + wallClockBase - now
         val color = intent.getIntExtra(extraColor, Color.WHITE)
         val view = createView(intent, timeBase, remainingSeconds, countUp, color)
         val params = WindowManager.LayoutParams(
@@ -250,12 +276,17 @@ class FloatingTimerService : Service() {
         private const val extraCountUp = "countUp"
         private const val extraPaused = "paused"
         private const val extraElapsedSeconds = "elapsedSeconds"
-        private const val extraTimeBase = "timeBase"
+        private const val extraTimeBase = "timeBaseMillis"
+        private const val extraSessionId = "sessionId"
+        private const val extraSnapshotAt = "snapshotAtMillis"
+        private const val extraGeneration = "generation"
         private const val extraColor = "color"
         private const val extraIcon = "icon"
         private const val floatingWindowHeightDp = 30
         private const val burnInMoveIntervalMillis = 120_000L
         @Volatile private var visible = false
+        private var visibilityGeneration = 0L
+        private fun preferences(context: Context) = context.getSharedPreferences("native_floating_timer", Context.MODE_PRIVATE)
 
         fun show(
             context: Context,
@@ -266,9 +297,20 @@ class FloatingTimerService : Service() {
             countUp: Boolean = false,
             elapsedSeconds: Int = 0,
             paused: Boolean = false,
+            sessionId: String? = null,
+            timeBaseMillis: Long? = null,
+            snapshotAtMillis: Long = System.currentTimeMillis(),
         ) {
-            if (!Settings.canDrawOverlays(context)) return
+            if (!Settings.canDrawOverlays(context) ||
+                TimerNotificationService.isTimerSnapshotEnded(context, sessionId, snapshotAtMillis)
+            ) return
+            val generation = ++visibilityGeneration
+            preferences(context).edit().putBoolean("wanted", true).apply()
+            visible = true
             context.startService(Intent(context, FloatingTimerService::class.java).apply {
+                putExtra(extraGeneration, generation)
+                putExtra(extraSessionId, sessionId)
+                putExtra(extraSnapshotAt, snapshotAtMillis)
                 action = actionShow
                 putExtra(extraCategory, category)
                 putExtra(extraRemaining, remainingSeconds)
@@ -279,12 +321,14 @@ class FloatingTimerService : Service() {
                 putExtra(extraElapsedSeconds, elapsedSeconds)
                 putExtra(
                     extraTimeBase,
-                    timerTimeBase(SystemClock.elapsedRealtime(), remainingSeconds, countUp, elapsedSeconds),
+                    timeBaseMillis ?: timerTimeBase(System.currentTimeMillis(), remainingSeconds, countUp, elapsedSeconds),
                 )
             })
         }
 
         fun hide(context: Context) {
+            visibilityGeneration++
+            preferences(context).edit().putBoolean("wanted", false).apply()
             visible = false
             context.stopService(Intent(context, FloatingTimerService::class.java))
         }
@@ -298,8 +342,11 @@ class FloatingTimerService : Service() {
             countUp: Boolean = false,
             elapsedSeconds: Int = 0,
             paused: Boolean = false,
+            sessionId: String? = null,
+            timeBaseMillis: Long? = null,
         ) {
-            if (visible) show(context, category, remainingSeconds, color, icon, countUp, elapsedSeconds, paused)
+            if (visible || preferences(context).getBoolean("wanted", false)) show(context, category, remainingSeconds, color, icon, countUp, elapsedSeconds, paused,
+                sessionId, timeBaseMillis)
         }
     }
 }

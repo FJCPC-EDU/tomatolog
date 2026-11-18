@@ -28,7 +28,9 @@ class SharedPreferencesAppStorage implements AppStorage {
   @override
   Future<void> write(Map<String, Object?> data) async {
     final preferences = await SharedPreferences.getInstance();
-    await preferences.setString(_storageKey, jsonEncode(data));
+    if (!await preferences.setString(_storageKey, jsonEncode(data))) {
+      throw StateError('配置保存失败');
+    }
   }
 }
 
