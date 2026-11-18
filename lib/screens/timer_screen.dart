@@ -119,30 +119,39 @@ class TimerScreen extends StatelessWidget {
                               visualDensity: VisualDensity.compact,
                             ),
                           ),
-                          InkWell(
-                            borderRadius: BorderRadius.circular(16),
-                            onTap: isIdle
-                                ? () =>
-                                      controller.setCountUp(!controller.countUp)
-                                : null,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Text(
-                                  '正计时',
-                                  style: TextStyle(fontSize: 12),
-                                ),
-                                Semantics(
-                                  label: '正计时',
-                                  child: Switch(
-                                    key: const Key('timer-count-up-switch'),
-                                    value: controller.countUp,
-                                    onChanged: isIdle
-                                        ? controller.setCountUp
-                                        : null,
+                          SizedBox(
+                            height: 28,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: isIdle
+                                  ? () => controller.setCountUp(
+                                      !controller.countUp,
+                                    )
+                                  : null,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Text(
+                                    '正计时',
+                                    style: TextStyle(fontSize: 12),
                                   ),
-                                ),
-                              ],
+                                  Semantics(
+                                    label: '正计时',
+                                    child: Transform.scale(
+                                      scale: 0.68,
+                                      child: Switch(
+                                        key: const Key('timer-count-up-switch'),
+                                        value: controller.countUp,
+                                        onChanged: isIdle
+                                            ? controller.setCountUp
+                                            : null,
+                                        materialTapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                           if (defaultTargetPlatform == TargetPlatform.android)

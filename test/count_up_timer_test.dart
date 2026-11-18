@@ -175,6 +175,22 @@ void main() {
         ),
       );
       final toggle = find.byKey(const Key('timer-count-up-switch'));
+      final floatingToggle = find.descendant(
+        of: find
+            .ancestor(of: find.text('悬浮倒计时'), matching: find.byType(Row))
+            .first,
+        matching: find.byType(Switch),
+      );
+      expect(floatingToggle, findsOneWidget);
+      expect(tester.getSize(toggle), tester.getSize(floatingToggle));
+      for (final finder in [toggle, floatingToggle]) {
+        final scale = tester.widget<Transform>(
+          find.ancestor(of: finder, matching: find.byType(Transform)).first,
+        );
+        expect(scale.transform[0], 0.68);
+        expect(scale.transform[5], 0.68);
+        expect(tester.getSize(finder).height, 28);
+      }
       final ring = tester.getRect(find.byType(CircularProgressIndicator));
       expect(ring.contains(tester.getCenter(toggle)), isTrue);
       await tester.tap(toggle);
