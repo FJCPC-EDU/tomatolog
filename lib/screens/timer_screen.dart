@@ -17,6 +17,7 @@ class TimerScreen extends StatelessWidget {
     final theme = Theme.of(context);
     final selected = controller.selectedCategory;
     final isIdle = controller.phase == TimerPhase.idle;
+    final isPaused = controller.isPaused;
     final canSetMinutes = isIdle && !controller.countUp;
 
     return SingleChildScrollView(
@@ -26,7 +27,11 @@ class TimerScreen extends StatelessWidget {
         children: [
           Text('专注计时', style: theme.textTheme.headlineSmall),
           Text(
-            isIdle ? '选择一件事，然后只做这一件事。' : '保持专注，时间正在被认真记录。',
+            isIdle
+                ? '选择一件事，然后只做这一件事。'
+                : isPaused
+                ? '计时已暂停，点击继续恢复。'
+                : '保持专注，时间正在被认真记录。',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -79,17 +84,17 @@ class TimerScreen extends StatelessWidget {
                             const SizedBox(height: 8),
                             Text(
                               controller.countUp
-                                  ? '正计时 · 专注中'
+                                  ? '正计时 · ${isPaused ? '已暂停' : '专注中'}'
                                   : switch (controller.phase) {
                                       TimerPhase.idle => '',
                                       TimerPhase.running =>
                                         '第 ${controller.currentGroup}/${controller.groupCount} 组 · '
-                                            '第 ${controller.currentCycle}/${controller.cycleCount} 轮 · 专注中',
+                                            '第 ${controller.currentCycle}/${controller.cycleCount} 轮 · ${isPaused ? '已暂停' : '专注中'}',
                                       TimerPhase.interval =>
                                         '第 ${controller.currentGroup} 组 · '
-                                            '第 ${controller.currentCycle} 轮完成 · 休息中',
+                                            '第 ${controller.currentCycle} 轮完成 · ${isPaused ? '已暂停' : '休息中'}',
                                       TimerPhase.longInterval =>
-                                        '第 ${controller.currentGroup}/${controller.groupCount} 组完成 · 长休息',
+                                        '第 ${controller.currentGroup}/${controller.groupCount} 组完成 · ${isPaused ? '已暂停' : '长休息'}',
                                     },
                               textAlign: TextAlign.center,
                               maxLines: 2,
@@ -102,58 +107,83 @@ class TimerScreen extends StatelessWidget {
                             ),
                           ],
                           const SizedBox(height: 12),
-                          FilledButton.icon(
-                            key: const Key('timer-primary-button'),
-                            onPressed: selected == null
-                                ? null
-                                : isIdle
-                                ? controller.startTimer
-                                : () => showTimerEndDialog(context, controller),
-                            icon: Icon(
-                              isIdle
-                                  ? Icons.play_arrow_rounded
-                                  : Icons.stop_circle_outlined,
-                            ),
-                            label: Text(isIdle ? '开始专注' : '结束'),
-                            style: const ButtonStyle(
-                              visualDensity: VisualDensity.compact,
-                            ),
-                          ),
-                          SizedBox(
-                            height: 28,
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(16),
-                              onTap: isIdle
-                                  ? () => controller.setCountUp(
-                                      !controller.countUp,
-                                    )
-                                  : null,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Text(
-                                    '正计时',
-                                    style: TextStyle(fontSize: 12),
-                                  ),
-                                  Semantics(
-                                    label: '正计时',
-                                    child: Transform.scale(
-                                      scale: 0.68,
-                                      child: Switch(
-                                        key: const Key('timer-count-up-switch'),
-                                        value: controller.countUp,
-                                        onChanged: isIdle
-                                            ? controller.setCountUp
-                                            : null,
-                                        materialTapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                          Tooltip(
+                            message: isIdle
+                                ? '开始专注'
+                                : '点击${isPaused ? '继续' : '暂停'}，长按结束',
+                            child: FilledButton.icon(
+                              key: const Key('timer-primary-button'),
+                              onPressed: isIdle
+                                  ? selected == null
+                                        ? null
+                                        : controller.startTimer
+                                  : controller.toggleTimerPause,
+                              onLongPress: isIdle
+                                  ? null
+                                  : () =>
+                                        showTimerEndDialog(context, controller),
+                              icon: Icon(
+                                isIdle || isPaused
+                                    ? Icons.play_arrow_rounded
+                                    : Icons.pause_rounded,
+                              ),
+                              label: Text(
+                                isIdle
+                                    ? '开始专注'
+                                    : isPaused
+                                    ? '继续'
+                                    : '暂停',
+                              ),
+                              style: const ButtonStyle(
+                                visualDensity: VisualDensity.compact,
                               ),
                             ),
                           ),
+                          if (!isIdle)
+                            Text(
+                              '长按结束',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 11,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          if (isIdle)
+                            SizedBox(
+                              height: 28,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(16),
+                                onTap: () =>
+                                    controller.setCountUp(!controller.countUp),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const SizedBox(
+                                      width: 72,
+                                      child: Text(
+                                        '正计时',
+                                        textAlign: TextAlign.left,
+                                        style: TextStyle(fontSize: 12),
+                                      ),
+                                    ),
+                                    Semantics(
+                                      label: '正计时',
+                                      child: Transform.scale(
+                                        scale: 0.68,
+                                        child: Switch(
+                                          key: const Key(
+                                            'timer-count-up-switch',
+                                          ),
+                                          value: controller.countUp,
+                                          onChanged: controller.setCountUp,
+                                          materialTapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           if (defaultTargetPlatform == TargetPlatform.android)
                             SizedBox(
                               height: 28,
@@ -165,13 +195,18 @@ class TimerScreen extends StatelessWidget {
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Text(
-                                      controller.countUp ? '悬浮正计时' : '悬浮倒计时',
-                                      style: TextStyle(fontSize: 12),
+                                    SizedBox(
+                                      width: 72,
+                                      child: Text(
+                                        controller.countUp ? '悬浮正计时' : '悬浮倒计时',
+                                        textAlign: TextAlign.left,
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
                                     ),
                                     Transform.scale(
                                       scale: 0.68,
                                       child: Switch(
+                                        key: const Key('timer-floating-switch'),
                                         value: controller.floatingTimerEnabled,
                                         onChanged:
                                             controller.setFloatingTimerEnabled,
@@ -470,13 +505,19 @@ class _CounterTile extends StatelessWidget {
   }
 }
 
-enum _TimerEndChoice { save, discard }
+enum _TimerEndChoice { resume, save, discard }
 
 Future<void> showTimerEndDialog(
   BuildContext context,
   AppController controller,
 ) async {
   if (controller.phase == TimerPhase.idle) return;
+  final wasPaused = controller.isPaused;
+  if (!wasPaused) {
+    controller.toggleTimerPause();
+    if (controller.phase == TimerPhase.idle) return;
+    if (!controller.isPaused) controller.toggleTimerPause();
+  }
   final choice = await showDialog<_TimerEndChoice>(
     context: context,
     builder: (context) => AlertDialog(
@@ -487,7 +528,7 @@ Future<void> showTimerEndDialog(
           children: [
             Expanded(
               child: TextButton(
-                onPressed: () => Navigator.pop(context),
+                onPressed: () => Navigator.pop(context, _TimerEndChoice.resume),
                 child: const Text('继续', maxLines: 1, softWrap: false),
               ),
             ),
@@ -514,8 +555,12 @@ Future<void> showTimerEndDialog(
       controller.stopTimer();
     case _TimerEndChoice.discard:
       controller.stopTimer(saveInterrupted: false);
+    case _TimerEndChoice.resume:
     case null:
-      break;
+      if ((choice == _TimerEndChoice.resume || !wasPaused) &&
+          controller.isPaused) {
+        controller.toggleTimerPause();
+      }
   }
 }
 

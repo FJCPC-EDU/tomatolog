@@ -21,12 +21,21 @@ Future<void> main() async {
   );
   final navigatorKey = GlobalKey<NavigatorState>();
   await controller.load();
-  await platform.listenForNotificationActions(() {
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final context = navigatorKey.currentContext;
-      if (context != null) await showTimerEndDialog(context, controller);
-    });
-  }, onOpenPlan: controller.openPlanTimer);
+  await platform.listenForNotificationActions(
+    () {
+      controller.openTimer();
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        final context = navigatorKey.currentContext;
+        if (context != null) await showTimerEndDialog(context, controller);
+      });
+    },
+    onOpenPlan: controller.openPlanTimer,
+    onOpenTimer: controller.openTimer,
+    onPause: () {
+      controller.toggleTimerPause();
+      controller.openTimer();
+    },
+  );
   runApp(TomatoLogApp(controller: controller, navigatorKey: navigatorKey));
   unawaited(webDav.runAutomaticTasks());
 }

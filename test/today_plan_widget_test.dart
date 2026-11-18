@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomatolog/controllers/app_controller.dart';
 import 'package:tomatolog/main.dart';
+import 'package:tomatolog/screens/settings_screen.dart';
 import 'package:tomatolog/services/app_platform_service.dart';
 import 'package:tomatolog/services/app_storage.dart';
 
@@ -196,5 +197,58 @@ void main() {
     expect(find.text('45:00'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
+  });
+
+  testWidgets('floating open action exits settings and selects the timer tab', (
+    tester,
+  ) async {
+    final controller = AppController(MemoryAppStorage());
+    await controller.load();
+    messenger.setMockMethodCallHandler(channel, (_) async => null);
+    await AppPlatformService().listenForNotificationActions(
+      () {},
+      onOpenTimer: controller.openTimer,
+    );
+    final navigatorKey = GlobalKey<NavigatorState>();
+    try {
+      await tester.pumpWidget(
+        TomatoLogApp(controller: controller, navigatorKey: navigatorKey),
+      );
+      await tester.tap(find.text('日志'));
+      await tester.pumpAndSettle();
+      final settingsRoute = navigatorKey.currentState!.push<void>(
+        MaterialPageRoute(
+          builder: (_) => SettingsScreen(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('settings-system-accent-switch')),
+        findsOneWidget,
+      );
+      await messenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('openTimer'),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      await settingsRoute;
+      expect(
+        find.byKey(const Key('settings-system-accent-switch')),
+        findsNothing,
+      );
+      expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        2,
+      );
+      expect(controller.plannedMinutes, 25);
+      expect(find.text('25:00'), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+      channel.setMethodCallHandler(null);
+    }
   });
 }

@@ -17,16 +17,27 @@ class AppPlatformService {
   Future<void> listenForNotificationActions(
     VoidCallback onStop, {
     ValueChanged<String>? onOpenPlan,
+    VoidCallback? onPause,
+    VoidCallback? onOpenTimer,
   }) async {
+    void handleTimerAction(String? action) {
+      switch (action) {
+        case 'stopTimer':
+          onStop();
+        case 'toggleTimerPause':
+          onPause?.call();
+        case 'openTimer':
+          onOpenTimer?.call();
+      }
+    }
+
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'stopTimer') onStop();
+      handleTimerAction(call.method);
       if (call.method == 'openPlanTimer' && call.arguments is String) {
         onOpenPlan?.call(call.arguments as String);
       }
     });
-    if (await _invoke<String>('consumeNotificationAction') == 'stopTimer') {
-      onStop();
-    }
+    handleTimerAction(await _invoke<String>('consumeNotificationAction'));
     final planId = await _invoke<String>('consumeWidgetPlanAction');
     if (planId != null && planId.isNotEmpty) onOpenPlan?.call(planId);
   }
@@ -40,6 +51,8 @@ class AppPlatformService {
       await _invoke<bool>('requestPinTodayPlanWidget') ?? false;
 
   Future<void> showToast(String message) => _invoke<void>('showToast', message);
+
+  Future<int?> getSystemAccentColor() => _invoke<int>('getSystemAccentColor');
 
   Future<void> requestNotificationPermission() =>
       _invoke<void>('requestNotificationPermission');
@@ -80,12 +93,13 @@ class AppPlatformService {
     required int remainingSeconds,
     bool countUp = false,
     int elapsedSeconds = 0,
+    bool paused = false,
   }) async {
     final generation = ++_floatingTimerGeneration;
     final wait = Stopwatch()..start();
     final icon = await _notificationIcon(iconKey);
     if (generation != _floatingTimerGeneration) return;
-    final delaySeconds = wait.elapsed.inSeconds;
+    final delaySeconds = paused ? 0 : wait.elapsed.inSeconds;
     final arguments = <String, Object?>{
       'category': categoryName,
       'color': colorValue,
@@ -93,6 +107,7 @@ class AppPlatformService {
           ? 0
           : math.max(0, remainingSeconds - delaySeconds),
       'countUp': countUp,
+      'paused': paused,
       'elapsedSeconds': elapsedSeconds + (countUp ? delaySeconds : 0),
     };
     await _invoke<void>(
@@ -145,18 +160,20 @@ class AppPlatformService {
     required int longIntervalSeconds,
     bool countUp = false,
     int elapsedSeconds = 0,
+    bool paused = false,
   }) async {
     final generation = ++_timerGeneration;
     final wait = Stopwatch()..start();
     final icon = await _notificationIcon(iconKey);
     if (generation != _timerGeneration) return;
-    final delaySeconds = wait.elapsed.inSeconds;
+    final delaySeconds = paused ? 0 : wait.elapsed.inSeconds;
     final arguments = <String, Object?>{
       'category': categoryName,
       'remainingSeconds': countUp
           ? 0
           : math.max(0, remainingSeconds - delaySeconds),
       'countUp': countUp,
+      'paused': paused,
       'elapsedSeconds': elapsedSeconds + (countUp ? delaySeconds : 0),
       'color': colorValue,
       'phase': phase,

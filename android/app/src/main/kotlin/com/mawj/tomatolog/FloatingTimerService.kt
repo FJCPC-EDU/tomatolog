@@ -12,6 +12,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -121,6 +122,7 @@ class FloatingTimerService : Service() {
         color: Int,
     ): View {
         val category = intent.getStringExtra(extraCategory).orEmpty()
+        val paused = intent.getBooleanExtra(extraPaused, false)
         val iconBytes = intent.getByteArrayExtra(extraIcon)
         val background = GradientDrawable().apply {
             setColor(Color.argb(205, 32, 33, 36))
@@ -132,7 +134,8 @@ class FloatingTimerService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(4), dp(3), dp(4))
             this.background = background
-            val timerLabel = if (countUp) "悬浮正计时" else "悬浮倒计时"
+            val timerLabel = (if (countUp) "悬浮正计时" else "悬浮倒计时") +
+                if (paused) " 已暂停" else ""
             contentDescription = if (category.isBlank()) timerLabel else "$category $timerLabel"
 
             if (iconBytes != null) {
@@ -157,7 +160,7 @@ class FloatingTimerService : Service() {
                 gravity = Gravity.CENTER
                 val seconds = if (countUp) intent.getIntExtra(extraElapsedSeconds, 0) else remainingSeconds
                 minimumWidth = dp(if (seconds >= 3600) 68 else 44)
-                if (!countUp) {
+                if (!countUp && !paused) {
                     setOnChronometerTickListener {
                         if (SystemClock.elapsedRealtime() >= timeBase) {
                             stop()
@@ -165,7 +168,11 @@ class FloatingTimerService : Service() {
                         }
                     }
                 }
-                start()
+                if (paused) {
+                    text = DateUtils.formatElapsedTime(seconds.coerceAtLeast(0).toLong())
+                } else {
+                    start()
+                }
             })
         }
     }
@@ -177,6 +184,12 @@ class FloatingTimerService : Service() {
         var touchY = 0f
         var moved = false
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        view.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java).apply {
+                action = TimerNotificationService.openTimerAction
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            })
+        }
         view.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
@@ -202,11 +215,7 @@ class FloatingTimerService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) {
-                        startActivity(Intent(this, MainActivity::class.java).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                        })
-                    }
+                    if (!moved) view.performClick()
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> true
@@ -239,6 +248,7 @@ class FloatingTimerService : Service() {
         private const val extraCategory = "category"
         private const val extraRemaining = "remaining"
         private const val extraCountUp = "countUp"
+        private const val extraPaused = "paused"
         private const val extraElapsedSeconds = "elapsedSeconds"
         private const val extraTimeBase = "timeBase"
         private const val extraColor = "color"
@@ -255,6 +265,7 @@ class FloatingTimerService : Service() {
             icon: ByteArray?,
             countUp: Boolean = false,
             elapsedSeconds: Int = 0,
+            paused: Boolean = false,
         ) {
             if (!Settings.canDrawOverlays(context)) return
             context.startService(Intent(context, FloatingTimerService::class.java).apply {
@@ -264,6 +275,7 @@ class FloatingTimerService : Service() {
                 putExtra(extraColor, color)
                 putExtra(extraIcon, icon)
                 putExtra(extraCountUp, countUp)
+                putExtra(extraPaused, paused)
                 putExtra(extraElapsedSeconds, elapsedSeconds)
                 putExtra(
                     extraTimeBase,
@@ -285,8 +297,9 @@ class FloatingTimerService : Service() {
             icon: ByteArray?,
             countUp: Boolean = false,
             elapsedSeconds: Int = 0,
+            paused: Boolean = false,
         ) {
-            if (visible) show(context, category, remainingSeconds, color, icon, countUp, elapsedSeconds)
+            if (visible) show(context, category, remainingSeconds, color, icon, countUp, elapsedSeconds, paused)
         }
     }
 }

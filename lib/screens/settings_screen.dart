@@ -3,19 +3,11 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 
 import '../controllers/app_controller.dart';
 import '../services/webdav_sync_manager.dart';
 import '../widgets/webdav_settings_section.dart';
-
-const _accentOptions = [
-  (label: '珊瑚红', color: Color(0xFFE05446)),
-  (label: '海湾蓝', color: Color(0xFF4169C1)),
-  (label: '松石绿', color: Color(0xFF27816D)),
-  (label: '鸢尾紫', color: Color(0xFF7255B5)),
-  (label: '莓果粉', color: Color(0xFFB94F70)),
-  (label: '琥珀橙', color: Color(0xFFB86828)),
-];
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.controller});
@@ -99,31 +91,27 @@ class _SettingsScreenState extends State<SettingsScreen>
           const SizedBox(height: 20),
           Text('强调色', style: theme.textTheme.titleMedium),
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              for (final option in _accentOptions)
-                ChoiceChip(
-                  avatar: CircleAvatar(backgroundColor: option.color),
-                  label: Text(option.label),
-                  selected:
-                      widget.controller.accentColorValue ==
-                      option.color.toARGB32(),
-                  selectedColor: option.color.withValues(alpha: 0.18),
-                  side: BorderSide(
-                    color:
-                        widget.controller.accentColorValue ==
-                            option.color.toARGB32()
-                        ? option.color
-                        : theme.colorScheme.outlineVariant,
-                  ),
-                  onSelected: (_) {
-                    widget.controller.setAccentColor(option.color.toARGB32());
-                    setState(() {});
-                  },
-                ),
-            ],
+          SwitchListTile(
+            key: const Key('settings-system-accent-switch'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('使用系统主题色'),
+            value: widget.controller.useSystemAccentColor,
+            onChanged: (value) async {
+              await widget.controller.setUseSystemAccentColor(value);
+              if (mounted) setState(() {});
+            },
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              key: const Key('settings-accent-picker-button'),
+              onPressed: _pickAccentColor,
+              icon: Icon(
+                Icons.colorize_rounded,
+                color: Color(widget.controller.accentColorValue),
+              ),
+              label: const Text('自选颜色'),
+            ),
           ),
           const SizedBox(height: 28),
           Text('自定义背景', style: theme.textTheme.titleLarge),
@@ -267,6 +255,58 @@ class _SettingsScreenState extends State<SettingsScreen>
         ],
       ),
     );
+  }
+
+  Future<void> _pickAccentColor() async {
+    var hsv = HSVColor.fromColor(
+      Color(widget.controller.accentColorValue),
+    ).withAlpha(1);
+    final color = await showDialog<int>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setPickerState) => AlertDialog(
+          key: const Key('settings-accent-picker-dialog'),
+          title: const Text('自选强调色'),
+          content: SizedBox.square(
+            dimension: 230,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox.square(
+                  dimension: 230,
+                  child: ColorPickerHueRing(
+                    hsv,
+                    (value) => setPickerState(() => hsv = value.withAlpha(1)),
+                    strokeWidth: 20,
+                  ),
+                ),
+                SizedBox.square(
+                  dimension: 112,
+                  child: ColorPickerArea(
+                    hsv,
+                    (value) => setPickerState(() => hsv = value.withAlpha(1)),
+                    PaletteType.hsv,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, hsv.toColor().toARGB32()),
+              child: const Text('使用此颜色'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (color == null || !mounted) return;
+    widget.controller.setAccentColor(color);
+    setState(() {});
   }
 
   Future<bool> _syncWebDav(WebDavSyncManager webDav) async {

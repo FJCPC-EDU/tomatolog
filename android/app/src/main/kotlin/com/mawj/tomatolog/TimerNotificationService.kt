@@ -20,6 +20,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
+import android.text.format.DateUtils
 
 class TimerNotificationService : Service() {
     private var activeTimer: ActiveTimer? = null
@@ -67,13 +68,16 @@ class TimerNotificationService : Service() {
     ) {
         ensureChannels(this)
         completionPosted = false
-        if (announceTransition) {
+        if (announceTransition && !timer.paused) {
             activeTimer?.notification?.let { postPhaseTransition(this, it, timer) }
         }
         val now = System.currentTimeMillis()
         val timeBaseWallClock =
-            (if (timer.countUp) requestedStartedAtWallClock else requestedDeadlineWallClock)
-                .takeIf { it > 0L }
+            (when {
+                timer.paused -> 0L
+                timer.countUp -> requestedStartedAtWallClock
+                else -> requestedDeadlineWallClock
+            }).takeIf { it > 0L }
                 ?: timerTimeBase(now, timer.remainingSeconds, timer.countUp, timer.elapsedSeconds)
         val offset = timeBaseWallClock - now
         val active =
@@ -84,11 +88,11 @@ class TimerNotificationService : Service() {
                 timeBaseWallClock = timeBaseWallClock,
             )
         activeTimer = active
-        if (timer.countUp) releaseWakeLock() else acquireWakeLock(active)
+        if (timer.countUp || timer.paused) releaseWakeLock() else acquireWakeLock(active)
         scheduleCompletion(this, active)
         val remainingMillis =
             (active.timeBaseElapsedRealtime - SystemClock.elapsedRealtime()).coerceAtLeast(0)
-        val displayTimer = if (timer.countUp) timer else
+        val displayTimer = if (timer.countUp || timer.paused) timer else
             timer.copy(remainingSeconds = ((remainingMillis + 999) / 1000).toInt())
         val notification = buildTimerNotification(displayTimer, active.timeBaseWallClock)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -112,17 +116,21 @@ class TimerNotificationService : Service() {
             PendingIntent.getActivity(
                 this,
                 0,
-                packageManager.getLaunchIntentForPackage(packageName),
+                timerActivityIntent(this),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         val stopIntent =
             PendingIntent.getActivity(
                 this,
                 1,
-                Intent(this, MainActivity::class.java).apply {
-                    action = stopTimerAction
-                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                },
+                timerActivityIntent(this, stopTimerAction),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        val pauseIntent =
+            PendingIntent.getActivity(
+                this,
+                4,
+                timerActivityIntent(this, pauseTimerAction),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         val builder = notificationBuilder(timerChannelId)
@@ -136,6 +144,16 @@ class TimerNotificationService : Service() {
             .setColor(timer.color)
             .addAction(
                 Notification.Action.Builder(
+                    Icon.createWithResource(
+                        this,
+                        if (timer.paused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause,
+                    ),
+                    if (timer.paused) "继续" else "暂停",
+                    pauseIntent,
+                ).build(),
+            )
+            .addAction(
+                Notification.Action.Builder(
                     Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
                     "停止",
                     stopIntent,
@@ -143,14 +161,18 @@ class TimerNotificationService : Service() {
             ).extras
             .putBoolean("android.requestPromotedOngoing", true)
 
-        if (timer.countUp) {
+        if (timer.paused) {
+            val seconds = if (timer.countUp) timer.elapsedSeconds else timer.remainingSeconds
+            builder.setContentText("已暂停 · ${DateUtils.formatElapsedTime(seconds.coerceAtLeast(0).toLong())}")
+        } else if (timer.countUp) {
             builder.setContentText("正计时 · 手动结束").setProgress(0, 0, true)
         } else {
             builder.setTimeoutAfter((timeBaseWallClock - System.currentTimeMillis()).coerceAtLeast(0L))
         }
         builder
             .setWhen(timeBaseWallClock)
-            .setUsesChronometer(true)
+            .setShowWhen(!timer.paused)
+            .setUsesChronometer(!timer.paused)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             builder.setChronometerCountDown(!timer.countUp)
         }
@@ -176,7 +198,7 @@ class TimerNotificationService : Service() {
             PendingIntent.getActivity(
                 this,
                 2,
-                packageManager.getLaunchIntentForPackage(packageName),
+                timerActivityIntent(this),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         val builder = notificationBuilder(completionChannelId)
@@ -241,6 +263,8 @@ class TimerNotificationService : Service() {
         private const val actionShow = "com.mawj.tomatolog.SHOW_TIMER"
         private const val actionComplete = "com.mawj.tomatolog.COMPLETE_TIMER"
         private const val stopTimerAction = "com.mawj.tomatolog.STOP_TIMER"
+        internal const val pauseTimerAction = "com.mawj.tomatolog.PAUSE_TIMER"
+        internal const val openTimerAction = "com.mawj.tomatolog.OPEN_TIMER"
         private const val extraCategory = "category"
         private const val extraRemaining = "remaining"
         private const val extraColor = "color"
@@ -248,6 +272,7 @@ class TimerNotificationService : Service() {
         private const val extraDeadline = "deadline"
         private const val extraStartedAt = "startedAt"
         private const val extraCountUp = "countUp"
+        private const val extraPaused = "paused"
         private const val extraElapsedSeconds = "elapsedSeconds"
         private const val extraAnnounceTransition = "announceTransition"
         private const val extraIsInterval = "isInterval"
@@ -262,6 +287,12 @@ class TimerNotificationService : Service() {
         private const val completionAlarmRequest = 27
         private const val transitionNotificationId = 29
         private val completionVibrationPattern = longArrayOf(0, 300, 180, 500)
+
+        private fun timerActivityIntent(context: Context, action: String = openTimerAction) =
+            Intent(context, MainActivity::class.java).apply {
+                this.action = action
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
 
         private fun setTimerIcons(builder: Notification.Builder, timer: TimerNotification) {
             val bitmap = timer.icon?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
@@ -349,6 +380,7 @@ class TimerNotificationService : Service() {
                 timer.icon,
                 timer.countUp,
                 timer.elapsedSeconds,
+                timer.paused,
             )
             val intent =
                 Intent(context, TimerNotificationService::class.java).apply {
@@ -382,7 +414,7 @@ class TimerNotificationService : Service() {
 
         internal fun completeFromAlarm(context: Context, alarmIntent: Intent) {
             val timer = alarmIntent.timerNotification() ?: return
-            if (timer.countUp) return
+            if (timer.countUp || timer.paused) return
             val next = timer.nextStage()
             if (next != null) {
                 postPhaseTransition(context, timer, next)
@@ -396,7 +428,7 @@ class TimerNotificationService : Service() {
                 PendingIntent.getActivity(
                     context,
                     2,
-                    context.packageManager.getLaunchIntentForPackage(context.packageName),
+                    timerActivityIntent(context),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
             val builder =
@@ -435,7 +467,7 @@ class TimerNotificationService : Service() {
             from: TimerNotification,
             to: TimerNotification?,
         ) {
-            if (from.countUp || to?.countUp == true) return
+            if (from.countUp || from.paused || to?.countUp == true || to?.paused == true) return
             val title = when {
                 from.phase == "running" && to?.phase == "interval" -> "短休息开始"
                 from.phase == "interval" && to?.phase == "running" -> "短休息结束"
@@ -460,7 +492,7 @@ class TimerNotificationService : Service() {
                     PendingIntent.getActivity(
                         context,
                         3,
-                        context.packageManager.getLaunchIntentForPackage(context.packageName),
+                        timerActivityIntent(context),
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                     ),
                 )
@@ -472,7 +504,7 @@ class TimerNotificationService : Service() {
         }
 
         private fun scheduleCompletion(context: Context, active: ActiveTimer) {
-            if (active.notification.countUp) {
+            if (active.notification.countUp || active.notification.paused) {
                 cancelScheduledCompletion(context)
                 return
             }
@@ -482,7 +514,7 @@ class TimerNotificationService : Service() {
                 PendingIntent.getActivity(
                     context,
                     28,
-                    context.packageManager.getLaunchIntentForPackage(context.packageName),
+                    timerActivityIntent(context),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
             alarmManager.setAlarmClock(
@@ -529,6 +561,7 @@ class TimerNotificationService : Service() {
             putExtra(extraIntervalSeconds, timer.intervalSeconds)
             putExtra(extraLongIntervalSeconds, timer.longIntervalSeconds)
             putExtra(extraCountUp, timer.countUp)
+            putExtra(extraPaused, timer.paused)
             putExtra(extraElapsedSeconds, timer.elapsedSeconds)
         }
 
@@ -550,6 +583,7 @@ class TimerNotificationService : Service() {
                 longIntervalSeconds = getIntExtra(extraLongIntervalSeconds, 1),
                 countUp = getBooleanExtra(extraCountUp, false),
                 elapsedSeconds = getIntExtra(extraElapsedSeconds, 0).coerceAtLeast(0),
+                paused = getBooleanExtra(extraPaused, false),
             )
         }
     }
@@ -576,6 +610,7 @@ data class TimerNotification(
     val longIntervalSeconds: Int,
     val countUp: Boolean = false,
     val elapsedSeconds: Int = 0,
+    val paused: Boolean = false,
 ) {
     val displayCategory: String
         get() =
@@ -586,7 +621,7 @@ data class TimerNotification(
             }
 
     fun nextStage(): TimerNotification? =
-        if (countUp) {
+        if (countUp || paused) {
             null
         } else if (phase == "interval") {
             copy(

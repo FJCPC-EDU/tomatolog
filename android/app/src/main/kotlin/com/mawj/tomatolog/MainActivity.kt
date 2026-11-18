@@ -32,10 +32,12 @@ class MainActivity : FlutterActivity() {
     private var backupExportResult: MethodChannel.Result? = null
     private var backupExportBytes: ByteArray? = null
     private var platformChannel: MethodChannel? = null
+    private var notificationActionsReady = false
     private var widgetActionsReady = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        notificationActionsReady = false
         widgetActionsReady = false
         platformChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -65,8 +67,15 @@ class MainActivity : FlutterActivity() {
                 "requestNotificationPermission" -> {
                     requestNotificationPermission(result)
                 }
-                "consumeNotificationAction" ->
+                "consumeNotificationAction" -> {
+                    notificationActionsReady = true
                     result.success(consumeNotificationAction())
+                }
+                "getSystemAccentColor" -> result.success(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        getColor(android.R.color.system_accent1_500).toLong() and 0xffffffffL
+                    } else null,
+                )
                 "notificationStatus" -> result.success(notificationStatus())
                 "requestBatteryOptimizationExemption" -> {
                     requestBatteryOptimizationExemption()
@@ -87,6 +96,7 @@ class MainActivity : FlutterActivity() {
                         icon = call.argument<ByteArray>("icon"),
                         countUp = call.argument<Boolean>("countUp") ?: false,
                         elapsedSeconds = call.argument<Int>("elapsedSeconds") ?: 0,
+                        paused = call.argument<Boolean>("paused") ?: false,
                     )
                     result.success(null)
                 }
@@ -160,6 +170,7 @@ class MainActivity : FlutterActivity() {
                                 call.argument<Int>("longIntervalSeconds") ?: 1,
                             countUp = call.argument<Boolean>("countUp") ?: false,
                             elapsedSeconds = call.argument<Int>("elapsedSeconds") ?: 0,
+                            paused = call.argument<Boolean>("paused") ?: false,
                         ),
                     )
                     result.success(null)
@@ -183,8 +194,10 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (consumeNotificationAction() == "stopTimer") {
-            platformChannel?.invokeMethod("stopTimer", null)
+        if (notificationActionsReady) {
+            consumeNotificationAction()?.let { action ->
+                platformChannel?.invokeMethod(action, null)
+            }
         }
         if (widgetActionsReady) {
             consumeWidgetPlanAction()?.let { planId ->
@@ -230,9 +243,14 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun consumeNotificationAction(): String? {
-        if (intent?.action != stopTimerAction) return null
+        val method = when (intent?.action) {
+            stopTimerAction -> "stopTimer"
+            TimerNotificationService.pauseTimerAction -> "toggleTimerPause"
+            TimerNotificationService.openTimerAction -> "openTimer"
+            else -> return null
+        }
         intent.action = null
-        return "stopTimer"
+        return method
     }
 
     private fun consumeWidgetPlanAction(): String? {
@@ -411,7 +429,7 @@ class MainActivity : FlutterActivity() {
         pendingNotification = null
         val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         if (granted && notification != null) {
-            val timer = if (notification.countUp) {
+            val timer = if (notification.countUp && !notification.paused) {
                 notification.copy(
                     elapsedSeconds = ((SystemClock.elapsedRealtime() - pendingNotificationTimeBase) / 1000L)
                         .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),

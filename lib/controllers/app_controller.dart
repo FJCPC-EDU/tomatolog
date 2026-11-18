@@ -120,8 +120,12 @@ class AppController extends ChangeNotifier {
   int _currentGroup = 1;
   DateTime? _sessionStartedAt;
   DateTime? _targetEndAt;
+  DateTime? _pausedAt;
+  Duration _pausedDuration = Duration.zero;
   AppThemePreference _themePreference = AppThemePreference.system;
   int _accentColorValue = defaultAccentColorValue;
+  bool _useSystemAccentColor = false;
+  int? _systemAccentColorValue;
   String? _backgroundImagePath;
   bool _floatingTimerEnabled = false;
   bool _appInForeground = true;
@@ -149,6 +153,8 @@ class AppController extends ChangeNotifier {
 
   bool get countUp => _countUp;
 
+  bool get isPaused => _pausedAt != null;
+
   int? get activeTimerPresetIndex => _activeTimerPresetIndex;
 
   int get currentCycle => _currentCycle;
@@ -160,7 +166,11 @@ class AppController extends ChangeNotifier {
 
   AppThemePreference get themePreference => _themePreference;
 
-  int get accentColorValue => _accentColorValue;
+  bool get useSystemAccentColor => _useSystemAccentColor;
+
+  int get accentColorValue => useSystemAccentColor
+      ? _systemAccentColorValue ?? defaultAccentColorValue
+      : _accentColorValue;
 
   String? get backgroundImagePath => _backgroundImagePath;
 
@@ -199,7 +209,9 @@ class AppController extends ChangeNotifier {
     if (!countUp) return currentPhaseSeconds - remainingSeconds;
     final startedAt = _sessionStartedAt;
     if (startedAt == null) return 0;
-    final seconds = DateTime.now().difference(startedAt).inSeconds;
+    final seconds =
+        ((_pausedAt ?? DateTime.now()).difference(startedAt) - _pausedDuration)
+            .inSeconds;
     return seconds < 0 ? 0 : seconds;
   }
 
@@ -263,6 +275,7 @@ class AppController extends ChangeNotifier {
       _themePreference = _parseThemePreference(data['themePreference']);
       _accentColorValue =
           data['accentColorValue'] as int? ?? defaultAccentColorValue;
+      _useSystemAccentColor = data['useSystemAccentColor'] == true;
       _backgroundImagePath = data['backgroundImagePath'] as String?;
       _floatingTimerEnabled = data['floatingTimerEnabled'] == true;
       _cycleCount = _validCycleCount(data['cycleCount']);
@@ -288,6 +301,7 @@ class AppController extends ChangeNotifier {
       await _persist();
     }
     if (_syncPlanCompletions(DateTime.now())) await _persist();
+    await refreshSystemAccentColor();
     unawaited(_updateTodayPlanWidget());
     _scheduleMidnightRefresh();
     notifyListeners();
@@ -392,6 +406,10 @@ class AppController extends ChangeNotifier {
       unawaited(_updateTodayPlanWidget());
       return;
     }
+    openTimer();
+  }
+
+  void openTimer() {
     _widgetTimerNavigationRevision++;
     notifyListeners();
   }
@@ -534,6 +552,33 @@ class AppController extends ChangeNotifier {
     _currentCycle = 1;
     _currentGroup = 1;
     _beginTimerPhase(TimerPhase.running, DateTime.now());
+    notifyListeners();
+    _schedulePersist();
+  }
+
+  void toggleTimerPause() {
+    if (phase == TimerPhase.idle) return;
+    final now = DateTime.now();
+    final pausedAt = _pausedAt;
+    if (pausedAt == null) {
+      _updateRemaining();
+      if (!countUp && remainingSeconds <= 0) {
+        _completeTimer();
+        return;
+      }
+      _pausedAt = now;
+      _updateRemaining();
+      _ticker?.cancel();
+    } else {
+      final pausedFor = now.difference(pausedAt);
+      if (!pausedFor.isNegative) {
+        _pausedDuration += pausedFor;
+        _targetEndAt = _targetEndAt?.add(pausedFor);
+      }
+      _pausedAt = null;
+      _startTicker();
+    }
+    _showTimerNotification();
     notifyListeners();
     _schedulePersist();
   }
@@ -810,10 +855,34 @@ class AppController extends ChangeNotifier {
   }
 
   void setAccentColor(int colorValue) {
-    if (_accentColorValue == colorValue) return;
+    if (_accentColorValue == colorValue && !useSystemAccentColor) return;
     _accentColorValue = colorValue;
+    _useSystemAccentColor = false;
     notifyListeners();
     _schedulePersist();
+  }
+
+  Future<void> setUseSystemAccentColor(bool value) async {
+    if (useSystemAccentColor == value) return;
+    _useSystemAccentColor = value;
+    notifyListeners();
+    _schedulePersist();
+    if (value) await refreshSystemAccentColor();
+  }
+
+  Future<void> refreshSystemAccentColor() async {
+    if (!useSystemAccentColor) return;
+    final color = await _platform?.getSystemAccentColor();
+    if (!useSystemAccentColor ||
+        color == null ||
+        color < 0 ||
+        color > 0xFFFFFFFF ||
+        _systemAccentColorValue == color) {
+      return;
+    }
+    _systemAccentColorValue = color;
+    notifyListeners();
+    unawaited(_updateTodayPlanWidget());
   }
 
   Future<void> chooseBackgroundImage() async {
@@ -877,11 +946,12 @@ class AppController extends ChangeNotifier {
   }
 
   void setAppInForeground(bool foreground) {
+    if (foreground) unawaited(refreshSystemAccentColor());
     if (_appInForeground == foreground) return;
     _appInForeground = foreground;
     if (foreground) {
       unawaited(_platform?.hideFloatingTimer());
-      if (countUp) _showTimerNotification();
+      if (countUp || isPaused) _showTimerNotification();
     } else {
       _showFloatingTimer();
     }
@@ -889,6 +959,7 @@ class AppController extends ChangeNotifier {
 
   void _startTicker() {
     _ticker?.cancel();
+    if (isPaused) return;
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       _updateRemaining();
       if (!countUp && remainingSeconds <= 0) {
@@ -902,12 +973,14 @@ class AppController extends ChangeNotifier {
   void _updateRemaining() {
     final target = _targetEndAt;
     if (target == null) return;
-    final milliseconds = target.difference(DateTime.now()).inMilliseconds;
+    final milliseconds = target
+        .difference(_pausedAt ?? DateTime.now())
+        .inMilliseconds;
     _remainingSeconds = milliseconds <= 0 ? 0 : (milliseconds / 1000).ceil();
   }
 
   void _completeTimer() {
-    if (countUp) return;
+    if (countUp || isPaused) return;
     _ticker?.cancel();
     final endedAt = _targetEndAt ?? DateTime.now();
     final finished = _advanceTimerPhase(endedAt);
@@ -981,6 +1054,8 @@ class AppController extends ChangeNotifier {
     _phase = nextPhase;
     _remainingSeconds = currentPhaseSeconds;
     _sessionStartedAt = startedAt;
+    _pausedAt = null;
+    _pausedDuration = Duration.zero;
     _targetEndAt = countUp
         ? null
         : startedAt.add(Duration(seconds: remainingSeconds));
@@ -996,13 +1071,18 @@ class AppController extends ChangeNotifier {
     _remainingSeconds = currentPhaseSeconds;
     _sessionStartedAt = null;
     _targetEndAt = null;
+    _pausedAt = null;
+    _pausedDuration = Duration.zero;
     _currentCycle = 1;
     _currentGroup = 1;
   }
 
   void _restoreTimer(Map<String, Object?>? timerData) {
     _remainingSeconds = currentPhaseSeconds;
-    if (timerData == null) return;
+    if (timerData == null) {
+      _resetTimer();
+      return;
+    }
 
     _phase = _parseTimerPhase(timerData['phase']);
     _currentCycle = (timerData['currentCycle'] as int? ?? 1)
@@ -1024,24 +1104,44 @@ class AppController extends ChangeNotifier {
     final target = timerData['targetEndAt'] as String?;
     _sessionStartedAt = start == null ? null : DateTime.tryParse(start);
     _targetEndAt = target == null ? null : DateTime.tryParse(target);
+    final pausedAt = timerData['pausedAt'] as String?;
+    _pausedAt = pausedAt == null ? null : DateTime.tryParse(pausedAt);
 
     if (phase == TimerPhase.idle ||
         _sessionStartedAt == null ||
-        (countUp && phase != TimerPhase.running)) {
+        (countUp && phase != TimerPhase.running) ||
+        (_pausedAt?.isBefore(_sessionStartedAt!) ?? false)) {
       _resetTimer();
-    } else if (countUp) {
+      return;
+    }
+    final span = (_pausedAt ?? DateTime.now())
+        .difference(_sessionStartedAt!)
+        .inMilliseconds;
+    _pausedDuration = Duration(
+      milliseconds: (timerData['pausedMilliseconds'] as int? ?? 0)
+          .clamp(0, span < 0 ? 0 : span)
+          .toInt(),
+    );
+    if (countUp) {
       _currentCycle = 1;
       _currentGroup = 1;
-      _beginTimerPhase(TimerPhase.running, _sessionStartedAt!);
-    } else if (_targetEndAt != null) {
-      _resumeRestoredTimer();
-    } else if (phase == TimerPhase.running) {
+      _targetEndAt = null;
+    } else if (_targetEndAt == null) {
+      if (phase != TimerPhase.running) {
+        _resetTimer();
+        return;
+      }
       // Older versions could persist a paused timer without a deadline.
-      _targetEndAt = DateTime.now().add(Duration(seconds: remainingSeconds));
+      _targetEndAt = (_pausedAt ?? DateTime.now()).add(
+        Duration(seconds: remainingSeconds),
+      );
+    }
+    if (isPaused || countUp) {
+      _updateRemaining();
       _startTicker();
       _showTimerNotification();
     } else {
-      _resetTimer();
+      _resumeRestoredTimer();
     }
   }
 
@@ -1172,7 +1272,8 @@ class AppController extends ChangeNotifier {
     'plannedMinutes': plannedMinutes,
     'timerPresets': timerPresets.map((preset) => preset.toJson()).toList(),
     'themePreference': themePreference.name,
-    'accentColorValue': accentColorValue,
+    'accentColorValue': _accentColorValue,
+    'useSystemAccentColor': useSystemAccentColor,
     'backgroundImagePath': backgroundImagePath,
     'floatingTimerEnabled': floatingTimerEnabled,
     'cycleCount': cycleCount,
@@ -1186,6 +1287,8 @@ class AppController extends ChangeNotifier {
       'remainingSeconds': remainingSeconds,
       'sessionStartedAt': _sessionStartedAt?.toIso8601String(),
       'targetEndAt': _targetEndAt?.toIso8601String(),
+      'pausedAt': _pausedAt?.toIso8601String(),
+      'pausedMilliseconds': _pausedDuration.inMilliseconds,
       'currentCycle': currentCycle,
       'currentGroup': currentGroup,
     },
@@ -1215,6 +1318,8 @@ class AppController extends ChangeNotifier {
       'remainingSeconds': 25 * 60,
       'sessionStartedAt': null,
       'targetEndAt': null,
+      'pausedAt': null,
+      'pausedMilliseconds': 0,
       'currentCycle': 1,
       'currentGroup': 1,
     };
@@ -1256,6 +1361,8 @@ class AppController extends ChangeNotifier {
       'remainingSeconds': 25 * 60,
       'sessionStartedAt': null,
       'targetEndAt': null,
+      'pausedAt': null,
+      'pausedMilliseconds': 0,
       'currentCycle': 1,
       'currentGroup': 1,
     };
@@ -1321,8 +1428,12 @@ class AppController extends ChangeNotifier {
     _selectedCategoryId = _categories.first.id;
     _sessionStartedAt = null;
     _targetEndAt = null;
+    _pausedAt = null;
+    _pausedDuration = Duration.zero;
     _themePreference = AppThemePreference.system;
     _accentColorValue = defaultAccentColorValue;
+    _useSystemAccentColor = false;
+    _systemAccentColorValue = null;
     _backgroundImagePath = null;
     _floatingTimerEnabled = false;
   }
@@ -1416,6 +1527,7 @@ class AppController extends ChangeNotifier {
         remainingSeconds: remainingSeconds,
         countUp: countUp,
         elapsedSeconds: elapsedSeconds,
+        paused: isPaused,
         phase: phase.name,
         currentCycle: currentCycle,
         cycleCount: cycleCount,
@@ -1449,6 +1561,7 @@ class AppController extends ChangeNotifier {
         remainingSeconds: remainingSeconds,
         countUp: countUp,
         elapsedSeconds: elapsedSeconds,
+        paused: isPaused,
       ),
     );
   }

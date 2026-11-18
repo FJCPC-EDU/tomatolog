@@ -557,19 +557,36 @@ void main() {
     await tester.tap(buttonFinder);
     await tester.pump();
     expect(controller.phase, TimerPhase.running);
-    expect(find.text('结束'), findsOneWidget);
+    expect(find.text('暂停'), findsOneWidget);
 
     await tester.tap(buttonFinder);
     await tester.pumpAndSettle();
+    expect(controller.isPaused, isTrue);
+    expect(find.text('继续'), findsOneWidget);
+    await tester.tap(buttonFinder);
+    await tester.pumpAndSettle();
+    expect(controller.isPaused, isFalse);
+    await tester.longPress(buttonFinder);
+    await tester.pumpAndSettle();
     expect(find.text('结束这次专注？'), findsOneWidget);
-    final actionCenters = [
-      '继续',
-      '丢弃',
-      '保存',
-    ].map((label) => tester.getCenter(find.text(label))).toList();
+    final actionCenters = ['继续', '丢弃', '保存']
+        .map(
+          (label) => tester.getCenter(
+            find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.text(label),
+            ),
+          ),
+        )
+        .toList();
     expect(actionCenters.map((center) => center.dy).toSet(), hasLength(1));
     for (final label in const ['继续', '丢弃', '保存']) {
-      final text = tester.widget<Text>(find.text(label));
+      final text = tester.widget<Text>(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text(label),
+        ),
+      );
       expect(text.maxLines, 1);
       expect(text.softWrap, isFalse);
     }

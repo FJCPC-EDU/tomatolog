@@ -44,6 +44,22 @@ class NativeTimerLogicTest {
     }
 
     @Test
+    fun pausedTimersNeverAdvanceAnyStage() {
+        val focus = timer(phase = "running", cycle = 1, cycles = 3, group = 1, groups = 2)
+        assertEquals(false, focus.paused)
+        for (phase in listOf("running", "interval", "longInterval")) {
+            for (countUp in listOf(false, true)) {
+                val paused = focus.copy(phase = phase, countUp = countUp, paused = true)
+                assertNull(paused.nextStage())
+                assertEquals(60, paused.remainingSeconds)
+                assertEquals(0, paused.elapsedSeconds)
+                assertEquals(1, paused.currentCycle)
+                assertEquals(1, paused.currentGroup)
+            }
+        }
+    }
+
+    @Test
     fun timeBasesRestoreElapsedAndKeepCountingPastFocusDuration() {
         val now = 10_000L
         assertEquals(now + 60_000L, timerTimeBase(now, remainingSeconds = 60))
