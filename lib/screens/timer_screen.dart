@@ -293,8 +293,16 @@ class TimerScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 14),
-                    if (isIdle) ...[
-                      Row(
+                    Visibility(
+                      visible: isIdle,
+                      maintainSize: true,
+                      maintainAnimation: true,
+                      maintainState: true,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           ...controller.timerPresets.indexed.map(
@@ -334,29 +342,35 @@ class TimerScreen extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 4),
-                      Center(
-                        child: Text(
-                          '长按修改配置名',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
+                          const SizedBox(height: 4),
+                          Center(
+                            child: Text(
+                              '长按修改配置名',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                     const SizedBox(height: 8),
                     Stack(
                       alignment: Alignment.topCenter,
                       children: [
                         Visibility(
-                          visible: !controller.countUp,
+                          visible: isIdle && !controller.countUp,
                           maintainSize: true,
                           maintainAnimation: true,
                           maintainState: true,
                           child: _CycleSettings(controller: controller),
                         ),
-                        if (controller.countUp)
-                          const Padding(
+                        Visibility(
+                          visible: isIdle && controller.countUp,
+                          maintainSize: true,
+                          maintainAnimation: true,
+                          maintainState: true,
+                          child: const Padding(
                             padding: EdgeInsets.symmetric(
                               horizontal: 8,
                               vertical: 20,
@@ -366,8 +380,9 @@ class TimerScreen extends StatelessWidget {
                               textAlign: TextAlign.center,
                             ),
                           ),
+                        ),
                       ],
-                      ),
+                    ),
                   ],
                 ),
               ),
