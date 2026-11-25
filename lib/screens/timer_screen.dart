@@ -23,7 +23,10 @@ class TimerScreen extends StatelessWidget {
     final canSetMinutes = isIdle && !controller.countUp;
 
     return LayoutBuilder(
-      builder: (context, constraints) => FittedBox(
+      builder: (context, constraints) => SizedBox(
+        width: constraints.maxWidth,
+        height: constraints.maxHeight,
+        child: FittedBox(
         fit: BoxFit.scaleDown,
         alignment: Alignment.topCenter,
         child: SizedBox(
@@ -344,6 +347,7 @@ class TimerScreen extends StatelessWidget {
         ),
       ),
     ),
+        ),
     );
   }
 
