@@ -402,6 +402,45 @@ void main() {
     controller.dispose();
   });
 
+  testWidgets('sets a custom duration from the clock and scales the ring', (
+    tester,
+  ) async {
+    final controller = AppController(MemoryAppStorage());
+    await controller.load();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ListenableBuilder(
+          listenable: controller,
+          builder: (_, _) =>
+              Scaffold(body: TimerScreen(controller: controller)),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('timer-clock')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '90');
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(controller.plannedMinutes, 90);
+    expect(
+      tester.widget<CircularProgressIndicator>(find.byType(
+        CircularProgressIndicator,
+      )).value,
+      closeTo(1, 0.001),
+    );
+    await tester.tap(find.byKey(const Key('timer-clock')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '1441');
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(controller.plannedMinutes, 90);
+    expect(find.text('请输入 1–1440 分钟'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    controller.dispose();
+  });
+
   testWidgets('selects a full timer preset and renames it by long press', (
     tester,
   ) async {
@@ -449,18 +488,15 @@ void main() {
       ),
     );
 
-    await tester.ensureVisible(find.byTooltip('增加循环次数'));
     await tester.tap(find.byTooltip('增加循环次数'));
     await tester.pump();
     expect(controller.groupCount, 2);
     expect(find.text('长休息时间'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('间隔计入统计'));
     await tester.tap(find.text('间隔计入统计'));
     await tester.pump();
     expect(controller.recordIntervals, isTrue);
 
-    await tester.ensureVisible(find.text('悬浮倒计时'));
     await tester.tap(find.text('悬浮倒计时'));
     await tester.pump();
     expect(controller.floatingTimerEnabled, isTrue);
@@ -521,13 +557,7 @@ void main() {
 
     final dial = tester.getRect(find.byType(CircularProgressIndicator));
     expect(dial.contains(tester.getCenter(find.text('悬浮倒计时'))), isTrue);
-    expect(
-      tester
-          .state<ScrollableState>(find.byType(Scrollable))
-          .position
-          .maxScrollExtent,
-      0,
-    );
+    expect(find.byType(SingleChildScrollView), findsNothing);
     for (final label in ['循环次数', '组内轮次', '休息时间', '长休息时间', '间隔计入统计']) {
       expect(find.text(label).hitTestable(), findsOneWidget);
     }

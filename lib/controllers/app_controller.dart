@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
@@ -223,9 +224,13 @@ class AppController extends ChangeNotifier {
 
   int get timerSeconds => countUp ? elapsedSeconds : remainingSeconds;
 
-  // ponytail: 正计时沿用 60 分钟圆环，满环后时钟仍继续累加。
-  double get progress =>
-      (timerSeconds / (timerDialMinutes * 60)).clamp(0.0, 1.0).toDouble();
+  // 超过 60 分钟的倒计时以本次总时长为满环，正计时仍按 60 分钟累计。
+  double get progress {
+    final totalSeconds = countUp
+        ? timerDialMinutes * 60
+        : math.max(timerDialMinutes * 60, currentPhaseSeconds);
+    return (timerSeconds / totalSeconds).clamp(0.0, 1.0).toDouble();
+  }
 
   Future<void> load() async {
     _loaded = false;
@@ -383,7 +388,7 @@ class AppController extends ChangeNotifier {
   void setPlannedMinutes(int minutes) {
     if (phase != TimerPhase.idle ||
         minutes <= 0 ||
-        minutes > timerDialMinutes ||
+        minutes > maxMinutes ||
         plannedMinutes == minutes) {
       return;
     }
@@ -1590,7 +1595,7 @@ class AppController extends ChangeNotifier {
           name.trim().length > 8 ||
           minutes is! int ||
           minutes <= 0 ||
-          minutes > timerDialMinutes) {
+          minutes > maxMinutes) {
         return _defaultTimerPresets;
       }
       final cycleCount = _validCycleCount(item['cycleCount']);

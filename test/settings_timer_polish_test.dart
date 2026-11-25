@@ -99,7 +99,7 @@ void main() {
         },
       );
 
-      testWidgets('timer dial fits and footer scrolls at $width/$scale', (
+      testWidgets('timer fits on one page at $width/$scale', (
         tester,
       ) async {
         final controller = AppController(MemoryAppStorage());
@@ -113,9 +113,9 @@ void main() {
           await _pumpScreen(tester, controller, width: width, scale: scale);
           final ring = find.byType(CircularProgressIndicator);
           final dial = _paintRect(tester, ring);
-          expect(tester.getSize(ring), const Size.square(248));
-          expect(dial.left - 8, greaterThanOrEqualTo(16));
-          expect(dial.right + 8, lessThanOrEqualTo(width - 16));
+          expect(tester.getSize(ring), const Size.square(280));
+          expect(dial.left - 8, greaterThanOrEqualTo(8));
+          expect(dial.right + 8, lessThanOrEqualTo(width - 8));
           final category = find
               .ancestor(
                 of: find.byType(DropdownButtonHideUnderline),
@@ -124,13 +124,10 @@ void main() {
               .first;
           expect(
             dial.top - _paintRect(tester, category).bottom,
-            closeTo(24, 0.01),
+            greaterThan(0),
           );
           final preset = find.byKey(const Key('timer-preset-0'));
-          expect(
-            _paintRect(tester, preset).top - dial.bottom,
-            greaterThanOrEqualTo(24),
-          );
+          expect(_paintRect(tester, preset).top, greaterThan(dial.bottom));
           for (final label in ['正计时', '悬浮倒计时']) {
             final textFinder = find.text(label);
             final column = find
@@ -161,25 +158,18 @@ void main() {
             tester,
             find.byKey(const Key('timer-clock')),
           );
-          expect(clock.left, greaterThanOrEqualTo(dial.left + 39.99));
-          expect(clock.right, lessThanOrEqualTo(dial.right - 39.99));
+          expect(clock.left, greaterThan(dial.left));
+          expect(clock.right, lessThan(dial.right));
           expect(clock.top, greaterThanOrEqualTo(dial.top));
           expect(clock.bottom, lessThanOrEqualTo(dial.bottom));
-          expect(clock.height, greaterThanOrEqualTo(32));
+          expect(clock.height, greaterThanOrEqualTo(20));
           expect(tester.takeException(), isNull);
 
-          final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
-          expect(scroll.position.maxScrollExtent, greaterThan(0));
-          await tester.ensureVisible(find.text('间隔计入统计'));
-          await tester.pumpAndSettle();
-          expect(find.text('间隔计入统计').hitTestable(), findsOneWidget);
-          final viewport = _paintRect(
-            tester,
-            find.byType(SingleChildScrollView),
-          );
-          final footer = _paintRect(tester, find.text('间隔计入统计'));
-          expect(footer.bottom, lessThanOrEqualTo(viewport.bottom));
-          await tester.tap(find.text('间隔计入统计'));
+          expect(find.byType(SingleChildScrollView), findsNothing);
+          final footer = find.text('间隔计入统计');
+          expect(footer.hitTestable(), findsOneWidget);
+          expect(_paintRect(tester, footer).bottom, lessThanOrEqualTo(640));
+          await tester.tap(footer);
           await tester.pumpAndSettle();
           expect(controller.recordIntervals, isTrue);
           expect(tester.takeException(), isNull);

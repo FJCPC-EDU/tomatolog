@@ -419,6 +419,33 @@ void main() {
     restored.dispose();
   });
 
+  test('long countdown uses its full duration as the ring scale', () async {
+    final storage = MemoryAppStorage();
+    final initial = AppController(storage);
+    await initial.load();
+    await Future<void>.delayed(Duration.zero);
+    initial.dispose();
+
+    final now = DateTime.now();
+    storage.value!
+      ..['plannedMinutes'] = 90
+      ..['timer'] = {
+        'phase': 'running',
+        'remainingSeconds': 3600,
+        'sessionStartedAt': now
+            .subtract(const Duration(minutes: 30))
+            .toIso8601String(),
+        'targetEndAt': now.add(const Duration(minutes: 60)).toIso8601String(),
+      };
+
+    final restored = AppController(storage);
+    await restored.load();
+    expect(restored.plannedMinutes, 90);
+    expect(restored.progress, closeTo(60 / 90, 0.01));
+    restored.stopTimer(saveInterrupted: false);
+    restored.dispose();
+  });
+
   test('restores a legacy paused timer as running', () async {
     final storage = MemoryAppStorage();
     final initial = AppController(storage);

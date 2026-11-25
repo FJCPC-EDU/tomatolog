@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../controllers/app_controller.dart';
 import '../ui/ui_helpers.dart';
@@ -9,7 +10,8 @@ import '../ui/ui_helpers.dart';
 class TimerScreen extends StatelessWidget {
   const TimerScreen({super.key, required this.controller});
 
-  static const _dialDimension = 248.0;
+  static const _dialDimension = 280.0;
+  static const _dialTouchPadding = 24.0;
   final AppController controller;
 
   @override
@@ -20,9 +22,15 @@ class TimerScreen extends StatelessWidget {
     final isPaused = controller.isPaused;
     final canSetMinutes = isIdle && !controller.countUp;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-      child: Column(
+    return LayoutBuilder(
+      builder: (context, constraints) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.topCenter,
+        child: SizedBox(
+          width: constraints.maxWidth.clamp(360.0, 520.0).toDouble(),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+            child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('专注计时', style: theme.textTheme.headlineSmall),
@@ -44,7 +52,7 @@ class TimerScreen extends StatelessWidget {
             child: Semantics(
               label:
                   '${controller.countUp ? '正计时' : '计时圆环'}，${controller.timerSeconds} 秒',
-              hint: canSetMinutes ? '沿圆环拖动可设置 1 到 60 分钟' : null,
+              hint: canSetMinutes ? '沿圆环拖动设置 60 分钟内时长，点数字自定义' : null,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onPanStart: canSetMinutes
@@ -54,13 +62,15 @@ class TimerScreen extends StatelessWidget {
                     ? (details) => _setMinutes(details.localPosition)
                     : null,
                 child: SizedBox.square(
-                  dimension: _dialDimension,
-                  child: Stack(
-                    fit: StackFit.expand,
+                  dimension: _dialDimension + _dialTouchPadding * 2,
+                  child: Padding(
+                    padding: const EdgeInsets.all(_dialTouchPadding),
+                    child: Stack(
+                      fit: StackFit.expand,
                     children: [
                       CircularProgressIndicator(
                         value: controller.progress,
-                        strokeWidth: 16,
+                        strokeWidth: 24,
                         strokeCap: StrokeCap.round,
                         color: selected == null
                             ? theme.colorScheme.primary
@@ -76,9 +86,14 @@ class TimerScreen extends StatelessWidget {
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 40,
                               ),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
+                              child: InkWell(
+                                onTap: canSetMinutes
+                                    ? () => _editMinutes(context)
+                                    : null,
+                                borderRadius: BorderRadius.circular(8),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
                                   formatClock(controller.timerSeconds),
                                   key: const Key('timer-clock'),
                                   maxLines: 1,
@@ -88,6 +103,7 @@ class TimerScreen extends StatelessWidget {
                                     height: 1,
                                     fontWeight: FontWeight.w700,
                                     letterSpacing: -2,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -259,7 +275,8 @@ class TimerScreen extends StatelessWidget {
                             ),
                         ],
                       ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -322,13 +339,19 @@ class TimerScreen extends StatelessWidget {
             else
               _CycleSettings(controller: controller),
           ],
-        ],
+            ],
+          ),
+        ),
       ),
+    ),
     );
   }
 
   void _setMinutes(Offset position) {
-    const center = Offset(_dialDimension / 2, _dialDimension / 2);
+    const center = Offset(
+      _dialDimension / 2 + _dialTouchPadding,
+      _dialDimension / 2 + _dialTouchPadding,
+    );
     var angle =
         math.atan2(position.dy - center.dy, position.dx - center.dx) +
         math.pi / 2;
@@ -337,6 +360,60 @@ class TimerScreen extends StatelessWidget {
         .round()
         .clamp(1, AppController.timerDialMinutes);
     controller.setPlannedMinutes(minutes);
+  }
+
+  Future<void> _editMinutes(BuildContext context) async {
+    final minutesController = TextEditingController(
+      text: controller.plannedMinutes.toString(),
+    );
+    String? errorText;
+    final minutes = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          void submit() {
+            final minutes = int.tryParse(minutesController.text);
+            if (minutes == null ||
+                minutes <= 0 ||
+                minutes > AppController.maxMinutes) {
+              setDialogState(
+                () => errorText = '请输入 1–${AppController.maxMinutes} 分钟',
+              );
+              return;
+            }
+            Navigator.pop(dialogContext, minutes);
+          }
+
+          return AlertDialog(
+            title: const Text('自定义计时'),
+            content: TextField(
+              controller: minutesController,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              maxLength: 4,
+              decoration: InputDecoration(
+                labelText: '计时时长',
+                suffixText: '分钟',
+                hintText: '1–${AppController.maxMinutes}',
+                counterText: '',
+                errorText: errorText,
+              ),
+              onSubmitted: (_) => submit(),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('取消'),
+              ),
+              FilledButton(onPressed: submit, child: const Text('确定')),
+            ],
+          );
+        },
+      ),
+    );
+    if (minutes != null) controller.setPlannedMinutes(minutes);
+    minutesController.dispose();
   }
 
   Future<void> _renamePreset(
