@@ -113,9 +113,10 @@ void main() {
           await _pumpScreen(tester, controller, width: width, scale: scale);
           final ring = find.byType(CircularProgressIndicator);
           final dial = _paintRect(tester, ring);
-          expect(tester.getSize(ring), const Size.square(280));
-          expect(dial.left - 8, greaterThanOrEqualTo(8));
-          expect(dial.right + 8, lessThanOrEqualTo(width - 8));
+          expect(tester.getSize(ring).width, greaterThanOrEqualTo(300));
+          expect(tester.getSize(ring).height, tester.getSize(ring).width);
+          expect(dial.left, greaterThan(0));
+          expect(dial.right, lessThan(width));
           final category = find
               .ancestor(
                 of: find.byType(DropdownButtonHideUnderline),

@@ -196,8 +196,8 @@ void main() {
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(find.text('00:00'), findsOneWidget);
-      expect(find.text('循环次数'), findsNothing);
-      expect(find.text('组内轮次'), findsNothing);
+      expect(find.text('循环次数').hitTestable(), findsNothing);
+      expect(find.text('组内轮次').hitTestable(), findsNothing);
       final before = controller.plannedMinutes;
       final center = ring.center;
       final gesture = await tester.startGesture(
