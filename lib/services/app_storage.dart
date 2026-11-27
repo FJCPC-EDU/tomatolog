@@ -16,13 +16,9 @@ class SharedPreferencesAppStorage implements AppStorage {
     final preferences = await SharedPreferences.getInstance();
     final value = preferences.getString(_storageKey);
     if (value == null) return null;
-    try {
-      final decoded = jsonDecode(value);
-      if (decoded is! Map) return null;
-      return decoded.cast<String, Object?>();
-    } on FormatException {
-      return null;
-    }
+    final decoded = jsonDecode(value);
+    if (decoded is! Map) throw const FormatException('本机数据格式无效');
+    return decoded.cast<String, Object?>();
   }
 
   @override

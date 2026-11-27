@@ -43,7 +43,7 @@ class SyncDocument {
         data is! Map) {
       throw const FormatException('Corrupt sync document');
     }
-    _validateAppData(data);
+    validatePortableAppData(data);
     return SyncDocument(
       updatedAt: updatedAt.toUtc(),
       deviceId: deviceId,
@@ -127,7 +127,7 @@ class BackupSnapshot {
     if (createdAt == null || data is! Map) {
       throw const FormatException('Corrupt backup');
     }
-    _validateAppData(data);
+    validatePortableAppData(data);
     return BackupSnapshot(createdAt: createdAt.toUtc(), data: _copyMap(data));
   }
 }
@@ -333,7 +333,22 @@ void _repairReferences(Map<String, Object?> data) {
   }
 }
 
-void _validateAppData(Map data) {
+void validatePortableAppData(Map data) {
+  final selected = data['selectedCategoryId'];
+  final accent = data['accentColorValue'];
+  final background = data['backgroundImage'];
+  if (selected != null && selected is! String) {
+    throw const FormatException('Invalid selectedCategoryId');
+  }
+  if (accent != null && accent is! int) {
+    throw const FormatException('Invalid accentColorValue');
+  }
+  if (background != null &&
+      (background is! Map ||
+          background['encoding'] != 'base64' ||
+          background['bytes'] is! String)) {
+    throw const FormatException('Invalid backgroundImage');
+  }
   for (final key in const ['categories', 'logs', 'plans']) {
     final value = data[key];
     if (value != null && !_isIdList(value)) {
@@ -364,11 +379,11 @@ bool _isIdList(Object? value) =>
 bool _deepEquals(Object? a, Object? b) {
   if (identical(a, b)) return true;
   if (a is List && b is List) {
-    return a.length == b.length &&
-        List.generate(
-          a.length,
-          (index) => index,
-        ).every((index) => _deepEquals(a[index], b[index]));
+    if (a.length != b.length) return false;
+    for (var index = 0; index < a.length; index++) {
+      if (!_deepEquals(a[index], b[index])) return false;
+    }
+    return true;
   }
   if (a is Map && b is Map) {
     return a.length == b.length &&

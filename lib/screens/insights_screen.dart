@@ -34,24 +34,33 @@ class _InsightsScreenState extends State<InsightsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final range = _dateRange(_selectedDate, _period);
-    final logs = widget.controller.logs.where((log) {
-      return !log.startedAt.isBefore(range.$1) &&
-          log.startedAt.isBefore(range.$2);
-    }).toList();
+    final monthEnd = DateTime(_displayedMonth.year, _displayedMonth.month + 1);
+    final rangeSeconds = <String, int>{};
+    final monthSeconds = <DateTime, Map<String, int>>{};
+    var logCount = 0;
+    for (final log in widget.controller.logs) {
+      final startedAt = log.startedAt;
+      if (!startedAt.isBefore(range.$1) && startedAt.isBefore(range.$2)) {
+        logCount++;
+        _addLogSeconds(rangeSeconds, log);
+      }
+      if (!startedAt.isBefore(_displayedMonth) &&
+          startedAt.isBefore(monthEnd)) {
+        _addLogSeconds(
+          monthSeconds[DateUtils.dateOnly(startedAt.toLocal())] ??= {},
+          log,
+        );
+      }
+    }
     final selectedPlans = widget.controller.plans
         .where((plan) => plan.occursOn(_selectedDate))
         .toList();
     final planStats = _planOccurrenceStats(widget.controller, range);
-    final categorySeconds = _categorySeconds(logs);
+    final categorySeconds = _sortedCategorySeconds(rangeSeconds);
     final total = categorySeconds.fold(0, (sum, entry) => sum + entry.seconds);
     final slices = _slices(categorySeconds);
-    final monthEnd = DateTime(_displayedMonth.year, _displayedMonth.month + 1);
-    final dailySeconds = insightsDailyCategorySeconds(
-      widget.controller.logs.where(
-        (log) =>
-            !log.startedAt.isBefore(_displayedMonth) &&
-            log.startedAt.isBefore(monthEnd),
-      ),
+    final dailySeconds = monthSeconds.map(
+      (date, seconds) => MapEntry(date, _sortedCategorySeconds(seconds)),
     );
 
     return ListView(
@@ -128,7 +137,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${logs.length} 条记录 · '
+                  '$logCount 条记录 · '
                   '${planStats.completed}/${planStats.total} 项计划完成',
                 ),
               ],
@@ -459,26 +468,23 @@ class _InsightsScreenState extends State<InsightsScreen> {
 @visibleForTesting
 Map<DateTime, List<({String categoryId, int seconds})>>
 insightsDailyCategorySeconds(Iterable<TimeLog> logs) {
-  final days = <DateTime, List<TimeLog>>{};
+  final days = <DateTime, Map<String, int>>{};
   for (final log in logs) {
-    final startedAt = log.startedAt.toLocal();
-    final date = DateTime(startedAt.year, startedAt.month, startedAt.day);
-    (days[date] ??= []).add(log);
+    final day = DateUtils.dateOnly(log.startedAt.toLocal());
+    _addLogSeconds(days[day] ??= {}, log);
   }
-  return days.map((date, logs) => MapEntry(date, _categorySeconds(logs)));
+  return days.map(
+    (date, seconds) => MapEntry(date, _sortedCategorySeconds(seconds)),
+  );
 }
 
-List<({String categoryId, int seconds})> _categorySeconds(
-  Iterable<TimeLog> logs,
+void _addLogSeconds(Map<String, int> seconds, TimeLog log) {
+  seconds[log.categoryId] = (seconds[log.categoryId] ?? 0) + log.actualSeconds;
+}
+
+List<({String categoryId, int seconds})> _sortedCategorySeconds(
+  Map<String, int> seconds,
 ) {
-  final seconds = <String, int>{};
-  for (final log in logs) {
-    seconds.update(
-      log.categoryId,
-      (value) => value + log.actualSeconds,
-      ifAbsent: () => log.actualSeconds,
-    );
-  }
   return [
     for (final entry in seconds.entries)
       if (entry.value > 0) (categoryId: entry.key, seconds: entry.value),
@@ -496,14 +502,24 @@ String _chineseDate(DateTime date) => '${date.year}年${date.month}月${date.day
 ) {
   var total = 0;
   var completed = 0;
-  for (
-    var date = range.$1;
-    date.isBefore(range.$2);
-    date = DateTime(date.year, date.month, date.day + 1)
-  ) {
-    for (final plan in controller.plans) {
-      if (!plan.occursOn(date)) continue;
-      total++;
+  for (final plan in controller.plans) {
+    final start = plan.startDate.isAfter(range.$1) ? plan.startDate : range.$1;
+    final last = DateTime(range.$2.year, range.$2.month, range.$2.day - 1);
+    final end = plan.endDate.isBefore(last) ? plan.endDate : last;
+    if (start.isAfter(end)) continue;
+    total +=
+        DateTime.utc(
+          end.year,
+          end.month,
+          end.day,
+        ).difference(DateTime.utc(start.year, start.month, start.day)).inDays +
+        1;
+    if (plan.completedDates.isEmpty) continue;
+    for (
+      var date = start;
+      !date.isAfter(end);
+      date = DateTime(date.year, date.month, date.day + 1)
+    ) {
       if (plan.isCompletedOn(date)) completed++;
     }
   }

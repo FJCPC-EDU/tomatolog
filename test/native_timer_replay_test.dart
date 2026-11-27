@@ -268,7 +268,7 @@ void main() {
       await controller.load();
       await tester.pumpWidget(TomatoLogApp(controller: controller));
       await tester.pumpAndSettle();
-      controller.addListener(onChanged);
+      controller.timerTicks.addListener(onChanged);
       binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pumpAndSettle();
       notifications = 0;
@@ -280,7 +280,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(notifications, greaterThan(0));
     } finally {
-      controller.removeListener(onChanged);
+      controller.timerTicks.removeListener(onChanged);
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();
       binding.handleAppLifecycleStateChanged(

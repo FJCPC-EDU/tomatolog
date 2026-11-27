@@ -15,20 +15,13 @@ class TodayScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final now = DateTime.now();
-    final todayLogs = controller.logs
-        .where((log) => DateUtils.isSameDay(log.startedAt, now))
-        .toList();
+    final (:logCount, :secondsByCategory) = dailyFocusTotals(
+      controller.logs,
+      now,
+    );
     final todayPlans = controller.plans
         .where((plan) => plan.occursOn(now))
         .toList();
-    final secondsByCategory = <String, int>{};
-    for (final log in todayLogs) {
-      secondsByCategory.update(
-        log.categoryId,
-        (seconds) => seconds + log.actualSeconds,
-        ifAbsent: () => log.actualSeconds,
-      );
-    }
     final total = secondsByCategory.values.fold(0, (sum, value) => sum + value);
     final usedCategories = controller.categories
         .where((category) => secondsByCategory.containsKey(category.id))
@@ -90,7 +83,7 @@ class TodayScreen extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               Text(
-                '${todayLogs.length} 条记录 · '
+                '$logCount 条记录 · '
                 '${todayPlans.where((plan) => plan.isCompletedOn(now)).length}/'
                 '${todayPlans.length} 项计划',
                 style: const TextStyle(color: Colors.white),

@@ -120,14 +120,14 @@ void main() {
         // SDK setters update cache even when the backend returns false.
         final cached = (await storage.read())!['timer'] as Map;
         expect(cached['lastNativeActionId'], 1);
-        expect(cached['pausedAt'], pauseAt.toIso8601String());
+        expect(cached['pausedAt'], pauseAt.toUtc().toIso8601String());
 
         await controller.refreshNativeTimerActions();
         expect(controller.isPaused, isTrue);
         expect(writeAttempts, 2);
         expect(diskTimer()['lastNativeActionId'], 1);
         expect(diskTimer()['phase'], 'running');
-        expect(diskTimer()['pausedAt'], pauseAt.toIso8601String());
+        expect(diskTimer()['pausedAt'], pauseAt.toUtc().toIso8601String());
         expect(journal, isEmpty);
         expect(acknowledgements, [1]);
         expect(ordering, ['write:false', 'write:true', 'ack:1']);

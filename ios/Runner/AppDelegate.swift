@@ -285,8 +285,11 @@ import UserNotifications
     defaults.removeObject(forKey: "timer_notifications_expire_at")
     if countUp || paused { return }
     var stage = timer
-    // ponytail: iOS permits 64 pending notifications; rebuild the next 63 on foreground/action.
+    // iOS permits 64 pending notifications. Reserve the last slot for completion.
     for index in 1...63 {
+      if index == 63 {
+        while let next = nextTimerStage(stage) { stage = next }
+      }
       let deadline = integer(stage["timeBaseMillis"], fallback: now)
       let next = nextTimerStage(stage)
       let fromPhase = stage["phase"] as? String ?? "running"

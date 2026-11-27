@@ -12,6 +12,10 @@ import 'webdav_service.dart';
 
 typedef ExportAppData = Future<Map<String, Object?>> Function();
 typedef ImportAppData = Future<void> Function(Map<String, Object?> data);
+
+/// Runs `guard` immediately before replacing local data after async preparation.
+typedef GuardedImportAppData =
+    Future<void> Function(Map<String, Object?> data, void Function() guard);
 typedef LocalBackupExporter =
     Future<bool> Function(String fileName, Uint8List bytes);
 
@@ -47,8 +51,13 @@ class WebDavSyncManager extends ChangeNotifier {
   final LocalBackupExporter _localBackupExporter;
   ExportAppData? _exportData;
   ImportAppData? _importData;
+  GuardedImportAppData? _importDataGuarded;
+  int Function()? _readLocalRevision;
+  bool Function()? _canApplyRemote;
+  int _localChangeGeneration = 0;
   Timer? _autoSyncTimer;
-  bool _applyingRemote = false;
+  bool _autoSyncPending = false;
+  int? _applyingRemoteRevision;
   bool _busy = false;
 
   String serverUrl = '';
@@ -70,9 +79,15 @@ class WebDavSyncManager extends ChangeNotifier {
   void attach({
     required ExportAppData exportData,
     required ImportAppData importData,
+    int Function()? localRevision,
+    bool Function()? canApplyRemote,
+    GuardedImportAppData? importDataGuarded,
   }) {
     _exportData = exportData;
     _importData = importData;
+    _readLocalRevision = localRevision;
+    _canApplyRemote = canApplyRemote;
+    _importDataGuarded = importDataGuarded;
   }
 
   Future<void> load() async {
@@ -159,15 +174,17 @@ class WebDavSyncManager extends ChangeNotifier {
     InitialSyncMode? initialMode,
   }) => _runExclusive(() async {
     final export = _requireExport();
-    final import = _requireImport();
     final preferences = await SharedPreferences.getInstance();
     final client = await _configuredClient();
     try {
       await client.ensureAppDirectories();
+      final revision = _localRevision;
+      final data = await export();
+      _checkLocalRevision(revision);
       final local = SyncDocument(
         updatedAt: _localChangedAt,
         deviceId: deviceId,
-        data: await export(),
+        data: data,
       );
       final path = [...client.syncPath, _syncFile];
       WebDavFile? remoteFile;
@@ -176,9 +193,15 @@ class WebDavSyncManager extends ChangeNotifier {
       } on WebDavException catch (error) {
         if (error.statusCode != 404) rethrow;
       }
+      _checkLocalRevision(revision);
       if (remoteFile == null) {
         await client.put(path, utf8.encode(local.encode()), ifNoneMatch: '*');
-        await _saveSuccessfulSync(preferences, local, DateTime.now().toUtc());
+        await _saveSuccessfulSync(
+          preferences,
+          local,
+          DateTime.now().toUtc(),
+          revision,
+        );
         return;
       }
 
@@ -190,14 +213,14 @@ class WebDavSyncManager extends ChangeNotifier {
       }
       if (base == null && initialMode == InitialSyncMode.useRemote) {
         if (!_sameData(local.data, remote.data)) {
-          _applyingRemote = true;
-          try {
-            await import(remote.data);
-          } finally {
-            _applyingRemote = false;
-          }
+          await _applyRemote(remote.data, revision);
         }
-        await _saveSuccessfulSync(preferences, remote, DateTime.now().toUtc());
+        await _saveSuccessfulSync(
+          preferences,
+          remote,
+          DateTime.now().toUtc(),
+          revision,
+        );
         return;
       }
       if (base == null && initialMode == InitialSyncMode.useLocal) {
@@ -209,9 +232,14 @@ class WebDavSyncManager extends ChangeNotifier {
         await client.put(
           path,
           utf8.encode(result.encode()),
-          ifMatch: remoteFile.etag,
+          ifMatch: _requireStrongEtag(remoteFile),
         );
-        await _saveSuccessfulSync(preferences, result, DateTime.now().toUtc());
+        await _saveSuccessfulSync(
+          preferences,
+          result,
+          DateTime.now().toUtc(),
+          revision,
+        );
         return;
       }
       final mergeLocal = base == null
@@ -232,25 +260,19 @@ class WebDavSyncManager extends ChangeNotifier {
         deviceId: deviceId,
         data: merged.data,
       );
+      final needsLocalUpdate = !_sameData(local.data, merged.data);
+      if (needsLocalUpdate) _checkCanApplyRemote(revision);
       if (_sameData(merged.data, remote.data)) {
         result = remote;
       } else {
         await client.put(
           path,
           utf8.encode(result.encode()),
-          ifMatch: remoteFile.etag,
+          ifMatch: _requireStrongEtag(remoteFile),
         );
       }
-      if (!_sameData(local.data, result.data)) {
-        _applyingRemote = true;
-        try {
-          await import(result.data);
-        } finally {
-          _applyingRemote = false;
-        }
-      }
-      remoteDataUpdatedAt = result.updatedAt.toLocal();
-      await _saveSuccessfulSync(preferences, result, now);
+      if (needsLocalUpdate) await _applyRemote(result.data, revision);
+      await _saveSuccessfulSync(preferences, result, now, revision);
     } on WebDavException catch (error) {
       if (error.statusCode == 412) {
         throw const WebDavException('云端数据刚刚发生变化，请重新同步');
@@ -260,6 +282,17 @@ class WebDavSyncManager extends ChangeNotifier {
       client.close();
     }
   });
+
+  String _requireStrongEtag(WebDavFile file) {
+    final etag = file.etag?.trim();
+    if (etag == null ||
+        etag.length < 2 ||
+        !etag.startsWith('"') ||
+        etag.indexOf('"', 1) != etag.length - 1) {
+      throw const WebDavException('服务器未提供强 ETag，无法安全覆盖云端数据');
+    }
+    return etag;
+  }
 
   Future<void> createBackup() => _runExclusive(() async {
     final snapshot = BackupSnapshot(
@@ -318,11 +351,13 @@ class WebDavSyncManager extends ChangeNotifier {
   });
 
   Future<void> restoreBackup(BackupEntry entry) => _runExclusive(() async {
+    final revision = _localRevision;
+    _checkCanApplyRemote(revision);
     final client = await _configuredClient();
     try {
       final bytes = await client.get([...client.backupsPath, entry.fileName]);
       final snapshot = BackupSnapshot.decode(utf8.decode(bytes));
-      await _requireImport()(snapshot.data);
+      await _applyRemote(snapshot.data, revision);
       _localChangedAt = DateTime.now().toUtc();
       await _saveLocalChangedAt();
     } finally {
@@ -371,13 +406,24 @@ class WebDavSyncManager extends ChangeNotifier {
   }
 
   void markLocalChanged() {
-    if (_applyingRemote) return;
+    if (_applyingRemoteRevision == _localRevision) return;
+    _localChangeGeneration++;
     _localChangedAt = DateTime.now().toUtc();
     unawaited(_saveLocalChangedAt());
+    _scheduleAutomaticSync();
+  }
+
+  void _scheduleAutomaticSync() {
     if (!syncPreferences.enabled || !configured) return;
     _autoSyncTimer?.cancel();
     _autoSyncTimer = Timer(const Duration(seconds: 3), () {
-      unawaited(syncNow().catchError((Object _) {}));
+      if (_busy) {
+        _autoSyncPending = true;
+        return;
+      }
+      if (syncPreferences.enabled && configured) {
+        unawaited(syncNow().catchError((Object _) {}));
+      }
     });
   }
 
@@ -448,20 +494,53 @@ class WebDavSyncManager extends ChangeNotifier {
 
   ExportAppData _requireExport() =>
       _exportData ?? (throw StateError('WebDAV 尚未连接应用数据'));
-  ImportAppData _requireImport() =>
-      _importData ?? (throw StateError('WebDAV 尚未连接应用数据'));
+  int get _localRevision =>
+      _readLocalRevision?.call() ?? _localChangeGeneration;
+
+  void _checkLocalRevision(int revision) {
+    if (_localRevision != revision) {
+      throw StateError('同步期间本机数据有更新，请重新同步');
+    }
+  }
+
+  void _checkCanApplyRemote(int revision) {
+    _checkLocalRevision(revision);
+    if (_canApplyRemote?.call() == false) {
+      throw StateError('请先结束当前计时，再应用云端数据');
+    }
+  }
+
+  Future<void> _applyRemote(Map<String, Object?> data, int revision) async {
+    void guard() => _checkCanApplyRemote(revision);
+    guard();
+    final import = _importData ?? (throw StateError('WebDAV 尚未连接应用数据'));
+    final guarded = _importDataGuarded;
+    _applyingRemoteRevision = revision;
+    try {
+      if (guarded == null) {
+        await import(data);
+      } else {
+        await guarded(data, guard);
+      }
+    } finally {
+      _applyingRemoteRevision = null;
+    }
+  }
 
   Future<void> _saveSuccessfulSync(
     SharedPreferences preferences,
     SyncDocument document,
     DateTime syncedAt,
+    int revision,
   ) async {
     await preferences.setString(_baseKey, document.encode());
-    _localChangedAt = document.updatedAt;
-    await preferences.setString(
-      _localChangedAtKey,
-      _localChangedAt.toIso8601String(),
-    );
+    if (_localRevision == revision) {
+      _localChangedAt = document.updatedAt;
+      await preferences.setString(
+        _localChangedAtKey,
+        _localChangedAt.toIso8601String(),
+      );
+    }
     syncPreferences = SyncPreferences(
       enabled: syncPreferences.enabled,
       lastSyncedAt: syncedAt.toLocal(),
@@ -495,6 +574,10 @@ class WebDavSyncManager extends ChangeNotifier {
       return await action();
     } finally {
       _busy = false;
+      if (_autoSyncPending) {
+        _autoSyncPending = false;
+        _scheduleAutomaticSync();
+      }
       notifyListeners();
     }
   }

@@ -286,135 +286,26 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   ),
                 ),
               if (_showNotificationSetupGuide)
-                Positioned.fill(
-                  child: Material(
-                    color: Colors.black54,
-                    child: SafeArea(
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Card(
-                            key: const Key('notification-setup-guide'),
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.secondaryContainer,
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.notifications_active_rounded,
-                                    size: 40,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSecondaryContainer,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Text(
-                                    '检查铃声和震动',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleLarge,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  const Text(
-                                    '部分手机在允许通知后，还需要在系统通知设置中手动开启铃声、震动和横幅。',
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.end,
-                                    children: [
-                                      TextButton(
-                                        onPressed:
-                                            _dismissNotificationSetupGuide,
-                                        child: const Text('稍后'),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      FilledButton.icon(
-                                        onPressed: _openNotificationSetup,
-                                        icon: const Icon(
-                                          Icons.settings_rounded,
-                                        ),
-                                        label: const Text('去检查'),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                _SettingsGuide(
+                  cardKey: const Key('notification-setup-guide'),
+                  icon: Icons.notifications_active_rounded,
+                  title: '检查铃声和震动',
+                  message: '部分手机在允许通知后，还需要在系统通知设置中手动开启铃声、震动和横幅。',
+                  actionLabel: '去检查',
+                  actionIcon: Icons.settings_rounded,
+                  onDismiss: _dismissNotificationSetupGuide,
+                  onAction: _openNotificationSetup,
                 ),
               if (_showBatteryOptimizationGuide)
-                Positioned.fill(
-                  child: Material(
-                    color: Colors.black54,
-                    child: SafeArea(
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Card(
-                            key: const Key('battery-optimization-guide'),
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.secondaryContainer,
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.battery_saver_rounded,
-                                    size: 40,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSecondaryContainer,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Text(
-                                    '允许后台完成提醒',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleLarge,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  const Text(
-                                    '请允许番茄日志忽略电池优化，减少锁屏或离开应用后计时完成提醒被系统延迟的可能。',
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.end,
-                                    children: [
-                                      TextButton(
-                                        onPressed:
-                                            _dismissBatteryOptimizationGuide,
-                                        child: const Text('稍后'),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      FilledButton.icon(
-                                        onPressed:
-                                            _openBatteryOptimizationSetup,
-                                        icon: const Icon(
-                                          Icons.battery_saver_rounded,
-                                        ),
-                                        label: const Text('去设置'),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                _SettingsGuide(
+                  cardKey: const Key('battery-optimization-guide'),
+                  icon: Icons.battery_saver_rounded,
+                  title: '允许后台完成提醒',
+                  message: '请允许番茄日志忽略电池优化，减少锁屏或离开应用后计时完成提醒被系统延迟的可能。',
+                  actionLabel: '去设置',
+                  actionIcon: Icons.battery_saver_rounded,
+                  onDismiss: _dismissBatteryOptimizationGuide,
+                  onAction: _openBatteryOptimizationSetup,
                 ),
             ],
           ),
@@ -424,6 +315,84 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           child: content,
         );
       },
+    );
+  }
+}
+
+class _SettingsGuide extends StatelessWidget {
+  const _SettingsGuide({
+    required this.cardKey,
+    required this.icon,
+    required this.title,
+    required this.message,
+    required this.actionLabel,
+    required this.actionIcon,
+    required this.onDismiss,
+    required this.onAction,
+  });
+
+  final Key cardKey;
+  final IconData icon;
+  final String title;
+  final String message;
+  final String actionLabel;
+  final IconData actionIcon;
+  final VoidCallback onDismiss;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Positioned.fill(
+      child: Material(
+        color: Colors.black54,
+        child: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Card(
+                key: cardKey,
+                color: theme.colorScheme.secondaryContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        icon,
+                        size: 40,
+                        color: theme.colorScheme.onSecondaryContainer,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(title, style: theme.textTheme.titleLarge),
+                      const SizedBox(height: 8),
+                      Text(message, textAlign: TextAlign.center),
+                      const SizedBox(height: 16),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Wrap(
+                          spacing: 8,
+                          children: [
+                            TextButton(
+                              onPressed: onDismiss,
+                              child: const Text('稍后'),
+                            ),
+                            FilledButton.icon(
+                              onPressed: onAction,
+                              icon: Icon(actionIcon),
+                              label: Text(actionLabel),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

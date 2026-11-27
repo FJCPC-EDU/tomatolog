@@ -251,6 +251,36 @@ class _SettingsScreenState extends State<SettingsScreen>
               ),
             ),
           ],
+          if (defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS) ...[
+            const SizedBox(height: 28),
+            Text('行测图推', style: theme.textTheme.titleLarge),
+            const SizedBox(height: 10),
+            Card(
+              color: theme.colorScheme.surfaceContainerLowest,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Column(
+                  children: [
+                    Semantics(
+                      label: '行测图推小程序码',
+                      child: Image.asset(
+                        'assets/mini_program_qr.jpg',
+                        width: 240,
+                        height: 240,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      '用微信扫一扫，打开「行测图推」',
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           if (widget.controller.webDav case final webDav?) ...[
             const SizedBox(height: 28),
             AnimatedBuilder(

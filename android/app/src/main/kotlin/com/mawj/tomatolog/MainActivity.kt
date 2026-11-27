@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.AtomicFile
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -18,6 +19,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.security.MessageDigest
 
 class MainActivity : FlutterActivity() {
     private val permissionRequest = 26
@@ -406,9 +408,21 @@ class MainActivity : FlutterActivity() {
 
     private fun saveBackgroundImage(bytes: ByteArray): String {
         require(bytes.isNotEmpty()) { "背景图片为空" }
-        return File(filesDir, "custom_background").apply {
-            writeBytes(bytes)
-        }.absolutePath
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        // Keep the previous background readable until the Flutter import commits.
+        val destination = File(filesDir, "custom_background_$digest")
+        if (destination.isFile) return destination.absolutePath
+        val file = AtomicFile(destination)
+        val stream = file.startWrite()
+        try {
+            stream.write(bytes)
+            file.finishWrite(stream)
+        } catch (error: Exception) {
+            file.failWrite(stream)
+            throw error
+        }
+        return destination.absolutePath
     }
 
     private fun exportBackupFile(

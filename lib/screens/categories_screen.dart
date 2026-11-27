@@ -76,29 +76,39 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
 
   AppController get controller => widget.controller;
 
-  bool _hasChildren(FocusCategory category, List<FocusCategory> categories) =>
-      categories.any((item) => item.parentId == category.id);
+  Set<String> _parentIds(Iterable<FocusCategory> categories) => {
+    for (final category in categories) ?category.parentId,
+  };
 
-  bool _isVisible(FocusCategory category) {
-    var parentId = category.parentId;
-    final visited = <String>{category.id};
-    while (parentId != null && visited.add(parentId)) {
-      if (_collapsedIds.contains(parentId)) return false;
-      parentId = controller.categoryById(parentId)?.parentId;
+  int? _visibleDepth(
+    FocusCategory category,
+    Map<String, FocusCategory> categoriesById,
+    Map<String, int?> depths,
+  ) {
+    final branch = <FocusCategory>[];
+    FocusCategory? node = category;
+    while (node != null && !depths.containsKey(node.id)) {
+      depths[node.id] = null;
+      branch.add(node);
+      node = categoriesById[node.parentId];
     }
-    return true;
+    int? depth = node == null ? -1 : depths[node.id];
+    for (final child in branch.reversed) {
+      final parentCollapsed = _collapsedIds.contains(child.parentId);
+      depth = depth == null || parentCollapsed ? null : depth + 1;
+      depths[child.id] = depth;
+    }
+    return depths[category.id];
   }
 
   void _collapseAll() {
+    final categories = controller.categories;
+    final parentIds = _parentIds(categories);
     setState(() {
       _collapsedIds
         ..clear()
         ..addAll(
-          controller.categories
-              .where(
-                (category) => _hasChildren(category, controller.categories),
-              )
-              .map((category) => category.id),
+          categories.map((category) => category.id).where(parentIds.contains),
         );
     });
   }
@@ -106,15 +116,41 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final now = DateTime.now();
-    final secondsByCategory = <String, int>{};
-    for (final log in controller.logs) {
-      if (!DateUtils.isSameDay(log.startedAt, now)) continue;
-      secondsByCategory.update(
-        log.categoryId,
-        (seconds) => seconds + log.actualSeconds,
-        ifAbsent: () => log.actualSeconds,
-      );
+    final totals = dailyFocusTotals(controller.logs, DateTime.now());
+    final active = controller.activeCategories;
+    final archived = controller.archivedCategories;
+    final categoriesById = {
+      for (final category in controller.categories) category.id: category,
+    };
+
+    final depths = <String, int?>{};
+    Iterable<Widget> categoryCards(List<FocusCategory> categories) sync* {
+      final parentIds = _parentIds(categories);
+      for (final category in categories) {
+        final depth = _visibleDepth(category, categoriesById, depths);
+        if (depth == null) continue;
+        yield _IndentedCategoryCard(
+          depth: depth,
+          child: _CategoryCard(
+            category: category,
+            todaySeconds: totals.secondsByCategory[category.id] ?? 0,
+            isExpanded: !_collapsedIds.contains(category.id),
+            hasChildren: parentIds.contains(category.id),
+            onToggle: () => setState(() {
+              if (!_collapsedIds.remove(category.id)) {
+                _collapsedIds.add(category.id);
+              }
+            }),
+            onAddChild: category.isArchived
+                ? null
+                : () => _showCategoryDialog(context, null, category.id),
+            onEdit: () => _showCategoryDialog(context, category),
+            onArchive: () =>
+                _setArchived(context, category, !category.isArchived),
+            onDelete: () => _confirmDelete(context, category),
+          ),
+        );
+      }
     }
 
     return Scaffold(
@@ -152,60 +188,12 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
           ),
           const SizedBox(height: 22),
-          ...controller.activeCategories
-              .where(_isVisible)
-              .map(
-                (category) => _IndentedCategoryCard(
-                  depth: controller.categoryDepth(category),
-                  child: _CategoryCard(
-                    category: category,
-                    todaySeconds: secondsByCategory[category.id] ?? 0,
-                    isExpanded: !_collapsedIds.contains(category.id),
-                    hasChildren: _hasChildren(
-                      category,
-                      controller.activeCategories,
-                    ),
-                    onToggle: () => setState(() {
-                      if (!_collapsedIds.remove(category.id)) {
-                        _collapsedIds.add(category.id);
-                      }
-                    }),
-                    onAddChild: () =>
-                        _showCategoryDialog(context, null, category.id),
-                    onEdit: () => _showCategoryDialog(context, category),
-                    onArchive: () => _setArchived(context, category, true),
-                    onDelete: () => _confirmDelete(context, category),
-                  ),
-                ),
-              ),
-          if (controller.archivedCategories.isNotEmpty) ...[
+          ...categoryCards(active),
+          if (archived.isNotEmpty) ...[
             const SizedBox(height: 18),
             Text('已归档', style: theme.textTheme.titleMedium),
             const SizedBox(height: 10),
-            ...controller.archivedCategories
-                .where(_isVisible)
-                .map(
-                  (category) => _IndentedCategoryCard(
-                    depth: controller.categoryDepth(category),
-                    child: _CategoryCard(
-                      category: category,
-                      todaySeconds: secondsByCategory[category.id] ?? 0,
-                      isExpanded: !_collapsedIds.contains(category.id),
-                      hasChildren: _hasChildren(
-                        category,
-                        controller.archivedCategories,
-                      ),
-                      onToggle: () => setState(() {
-                        if (!_collapsedIds.remove(category.id)) {
-                          _collapsedIds.add(category.id);
-                        }
-                      }),
-                      onEdit: () => _showCategoryDialog(context, category),
-                      onArchive: () => _setArchived(context, category, false),
-                      onDelete: () => _confirmDelete(context, category),
-                    ),
-                  ),
-                ),
+            ...categoryCards(archived),
           ],
         ],
       ),
@@ -716,7 +704,7 @@ class _IndentedCategoryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (depth > 0) ...[
-            SizedBox(width: depth * 18),
+            SizedBox(width: categoryIndent(depth)),
             Padding(
               padding: const EdgeInsets.only(top: 22),
               child: Icon(

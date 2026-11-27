@@ -249,7 +249,7 @@ void main() {
   );
 
   test(
-    'default epoch is captured before icons and changed events invalidate both lanes',
+    'default epoch is captured before icons and changed events invalidate pending floating updates',
     () async {
       final calls = <MethodCall>[];
       messenger.setMockMethodCallHandler(channel, (call) async {
@@ -311,7 +311,11 @@ void main() {
       final showing = calls
           .where((call) => call.method.startsWith('show'))
           .toList();
-      expect(showing, hasLength(2));
+      expect(showing.map((call) => call.method), [
+        'showTimer',
+        'showFloatingTimer',
+        'showTimer',
+      ]);
       for (final call in showing) {
         final arguments = call.arguments as Map;
         expect(

@@ -38,7 +38,19 @@ class _LandscapeTimerModeState extends State<LandscapeTimerMode> {
         widget.controller.phase != TimerPhase.idle;
     if (shouldBeActive) _disableDebugBaselineOverlay();
     _scheduleModeSync(shouldBeActive);
-    if (!shouldBeActive) return widget.child;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Offstage(
+          offstage: shouldBeActive,
+          child: TickerMode(enabled: !shouldBeActive, child: widget.child),
+        ),
+        if (shouldBeActive) _buildClock(),
+      ],
+    );
+  }
+
+  Widget _buildClock() {
     return ColoredBox(
       key: const Key('landscape-timer-mode'),
       color: Colors.black,
@@ -52,18 +64,21 @@ class _LandscapeTimerModeState extends State<LandscapeTimerMode> {
                 child: FittedBox(
                   fit: BoxFit.contain,
                   alignment: Alignment.center,
-                  child: Text(
-                    formatClock(widget.controller.timerSeconds),
-                    key: const Key('landscape-timer-clock'),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 320,
-                      fontWeight: FontWeight.w600,
-                      height: 1,
-                      letterSpacing: 2,
-                      decoration: TextDecoration.none,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                  child: ListenableBuilder(
+                    listenable: widget.controller.timerTicks,
+                    builder: (context, _) => Text(
+                      formatClock(widget.controller.timerSeconds),
+                      key: const Key('landscape-timer-clock'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 320,
+                        fontWeight: FontWeight.w600,
+                        height: 1,
+                        letterSpacing: 2,
+                        decoration: TextDecoration.none,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ),

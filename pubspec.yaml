@@ -1,7 +1,7 @@
 name: tomatolog
 description: A categorized Pomodoro timer and time log app.
 publish_to: 'none'
-version: 0.0.7+7
+version: 0.0.8+8
 
 environment:
   sdk: ^3.12.2
@@ -24,3 +24,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/mini_program_qr.jpg

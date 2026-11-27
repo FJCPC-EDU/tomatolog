@@ -62,8 +62,52 @@ void main() {
     },
   );
 
+  test('native timer starts before an online icon is available', () async {
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    const iconKey = 'test:notification-cache';
+    final platform = AppPlatformService();
+    final response = Completer<http.Response>();
+    var requests = 0;
+    await http.runWithClient(
+      () async {
+        try {
+          await _show(
+            platform,
+            floating: false,
+            iconKey: iconKey,
+          ).timeout(const Duration(seconds: 2));
+          expect(calls.map((call) => call.method), ['showTimer']);
+          expect(calls.single.arguments, isNot(contains('icon')));
+          expect(calls.single.arguments['remainingSeconds'], 300);
+          expect(calls.single.arguments['elapsedSeconds'], 123);
+
+          final floating = _show(platform, floating: true, iconKey: iconKey);
+          response.complete(_icon());
+          await floating;
+          expect(calls.map((call) => call.method), [
+            'showTimer',
+            'showFloatingTimer',
+          ]);
+          await _show(platform, floating: false, iconKey: iconKey);
+          expect(calls.last.arguments['icon'], isA<Uint8List>());
+          expect(requests, 1);
+        } finally {
+          if (!response.isCompleted) response.complete(_icon());
+        }
+      },
+      () => MockClient((_) {
+        requests++;
+        return response.future;
+      }),
+    );
+  });
+
   test(
-    'slow icons freeze paused snapshots but running clocks still compensate',
+    'slow floating icons freeze paused snapshots but running clocks still compensate',
     () async {
       final calls = <MethodCall>[];
       messenger.setMockMethodCallHandler(channel, (call) async {
@@ -71,9 +115,8 @@ void main() {
         return null;
       });
       final cases = [
-        for (final floating in [false, true])
-          for (final countUp in [false, true])
-            for (final paused in [false, true]) (floating, countUp, paused),
+        for (final countUp in [false, true])
+          for (final paused in [false, true]) (countUp, paused),
       ];
       final requested = Completer<void>();
       final response = Completer<http.Response>();
@@ -84,9 +127,9 @@ void main() {
             for (var i = 0; i < cases.length; i++)
               _show(
                 AppPlatformService(),
-                floating: cases[i].$1,
-                countUp: cases[i].$2,
-                paused: cases[i].$3,
+                floating: true,
+                countUp: cases[i].$1,
+                paused: cases[i].$2,
                 iconKey: 'test:paused-clock-$i',
               ),
           ]);
@@ -174,7 +217,10 @@ void main() {
             return response.future;
           }),
         );
-        expect(calls.map((call) => call.method), [operation]);
+        expect(calls.map((call) => call.method), [
+          if (!floatingOnly) 'showTimer',
+          operation,
+        ]);
       }
     },
   );

@@ -50,6 +50,26 @@ Widget categoryIconWidget(String key, {required Color color, double? size}) {
   );
 }
 
+double categoryIndent(int depth) => 18.0 * depth.clamp(0, 3);
+
+({int logCount, Map<String, int> secondsByCategory}) dailyFocusTotals(
+  Iterable<TimeLog> logs,
+  DateTime date,
+) {
+  var logCount = 0;
+  final secondsByCategory = <String, int>{};
+  for (final log in logs) {
+    if (!DateUtils.isSameDay(log.startedAt, date)) continue;
+    logCount++;
+    secondsByCategory.update(
+      log.categoryId,
+      (seconds) => seconds + log.actualSeconds,
+      ifAbsent: () => log.actualSeconds,
+    );
+  }
+  return (logCount: logCount, secondsByCategory: secondsByCategory);
+}
+
 DateTime lastCalendarDate() => DateTime(DateTime.now().year + 5, 12, 31);
 
 String twoDigits(int value) => value.toString().padLeft(2, '0');

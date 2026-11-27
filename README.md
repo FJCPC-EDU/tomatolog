@@ -50,7 +50,7 @@ Tomatolog 不只是一个倒计时器。它把专注计时、分类管理、计�
 
 每次代码推送到 `main` 后，GitHub Actions 会自动：
 
-1. 按 [pubspec.yaml](<pubspec.yaml>) 的版本生成对应 Git 标签（当前为 `v0.0.7`）；
+1. 按 [pubspec.yaml](<pubspec.yaml>) 的版本生成对应 Git 标签；
 2. 在云端构建签名的 `arm64-v8a` Release APK 和未签名的 iOS IPA；
 3. 根据提交记录生成更新日志；
 4. 将安装包发布到 [GitHub Releases](https://github.com/WJMA-GIT/tomatolog/releases)。

@@ -57,235 +57,289 @@ class TimerScreen extends StatelessWidget {
                     _CategoryPicker(controller: controller),
                     const SizedBox(height: 10),
                     Center(
-                      child: Semantics(
-                        label:
-                            '${controller.countUp ? '正计时' : '计时圆环'}，${controller.timerSeconds} 秒',
-                        hint: canSetMinutes ? '沿圆环拖动设置 60 分钟内时长，点数字自定义' : null,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onPanStart: canSetMinutes
-                              ? (details) =>
-                                    _setMinutes(details.localPosition, dialDimension)
+                      child: ListenableBuilder(
+                        listenable: controller.timerTicks,
+                        builder: (context, _) => Semantics(
+                          label:
+                              '${controller.countUp ? '正计时' : '计时圆环'}，${controller.timerSeconds} 秒',
+                          hint: canSetMinutes
+                              ? '沿圆环拖动设置 60 分钟内时长，点数字自定义'
                               : null,
-                          onPanUpdate: canSetMinutes
-                              ? (details) =>
-                                    _setMinutes(details.localPosition, dialDimension)
-                              : null,
-                          child: SizedBox.square(
-                            dimension: dialDimension + _dialTouchPadding * 2,
-                            child: Padding(
-                              padding: const EdgeInsets.all(_dialTouchPadding),
-                              child: Stack(
-                                fit: StackFit.expand,
-                              children: [
-                                CircularProgressIndicator(
-                                  value: controller.progress,
-                                  strokeWidth: 24,
-                                  strokeCap: StrokeCap.round,
-                                  color: selected == null
-                                      ? theme.colorScheme.primary
-                                      : Color(selected.colorValue),
-                                  backgroundColor:
-                                      theme.colorScheme.surfaceContainerHighest,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onPanStart: canSetMinutes
+                                ? (details) => _setMinutes(
+                                    details.localPosition,
+                                    dialDimension,
+                                  )
+                                : null,
+                            onPanUpdate: canSetMinutes
+                                ? (details) => _setMinutes(
+                                    details.localPosition,
+                                    dialDimension,
+                                  )
+                                : null,
+                            child: SizedBox.square(
+                              dimension: dialDimension + _dialTouchPadding * 2,
+                              child: Padding(
+                                padding: const EdgeInsets.all(
+                                  _dialTouchPadding,
                                 ),
-                                Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
+                                child: Stack(
+                                  fit: StackFit.expand,
                                   children: [
-                                    Flexible(
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 40,
-                                        ),
-                                        child: InkWell(
-                                          onTap: canSetMinutes
-                                              ? () => _editMinutes(context)
-                                              : null,
-                                          borderRadius: BorderRadius.circular(8),
-                                          child: FittedBox(
-                                            fit: BoxFit.scaleDown,
-                                            child: Text(
-                                            formatClock(controller.timerSeconds),
-                                            key: const Key('timer-clock'),
-                                            maxLines: 1,
-                                            softWrap: false,
-                                            style: theme.textTheme.displaySmall?.copyWith(
-                                              fontSize: 42,
-                                              height: 1,
-                                              fontWeight: FontWeight.w700,
-                                              letterSpacing: -2,
+                                    CircularProgressIndicator(
+                                      value: controller.progress,
+                                      strokeWidth: 24,
+                                      strokeCap: StrokeCap.round,
+                                      color: selected == null
+                                          ? theme.colorScheme.primary
+                                          : Color(selected.colorValue),
+                                      backgroundColor: theme
+                                          .colorScheme
+                                          .surfaceContainerHighest,
+                                    ),
+                                    Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Flexible(
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 40,
+                                            ),
+                                            child: InkWell(
+                                              onTap: canSetMinutes
+                                                  ? () => _editMinutes(context)
+                                                  : null,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              child: FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Text(
+                                                  formatClock(
+                                                    controller.timerSeconds,
+                                                  ),
+                                                  key: const Key('timer-clock'),
+                                                  maxLines: 1,
+                                                  softWrap: false,
+                                                  style: theme
+                                                      .textTheme
+                                                      .displaySmall
+                                                      ?.copyWith(
+                                                        fontSize: 42,
+                                                        height: 1,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        letterSpacing: -2,
+                                                      ),
+                                                ),
                                               ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    ),
-                                    if (!isIdle) ...[
-                                      const SizedBox(height: 8),
-                                      Text(
-                                        controller.countUp
-                                            ? '正计时 · ${isPaused ? '已暂停' : '专注中'}'
-                                            : switch (controller.phase) {
-                                                TimerPhase.idle => '',
-                                                TimerPhase.running =>
-                                                  '第 ${controller.currentGroup}/${controller.groupCount} 组 · '
-                                                      '第 ${controller.currentCycle}/${controller.cycleCount} 轮 · ${isPaused ? '已暂停' : '专注中'}',
-                                                TimerPhase.interval =>
-                                                  '第 ${controller.currentGroup} 组 · '
-                                                      '第 ${controller.currentCycle} 轮完成 · ${isPaused ? '已暂停' : '休息中'}',
-                                                TimerPhase.longInterval =>
-                                                  '第 ${controller.currentGroup}/${controller.groupCount} 组完成 · ${isPaused ? '已暂停' : '长休息'}',
-                                              },
-                                        textAlign: TextAlign.center,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodyMedium?.copyWith(
-                                          fontSize: 12,
-                                          height: 1.1,
-                                          color: theme.colorScheme.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ],
-                                    const SizedBox(height: 12),
-                                    Tooltip(
-                                      message: isIdle
-                                          ? '开始专注'
-                                          : '点击${isPaused ? '继续' : '暂停'}，长按结束',
-                                      child: FilledButton.icon(
-                                        key: const Key('timer-primary-button'),
-                                        onPressed: isIdle
-                                            ? selected == null
-                                                  ? null
-                                                  : controller.startTimer
-                                            : controller.toggleTimerPause,
-                                        onLongPress: isIdle
-                                            ? null
-                                            : () =>
-                                                  showTimerEndDialog(context, controller),
-                                        icon: Icon(
-                                          isIdle || isPaused
-                                              ? Icons.play_arrow_rounded
-                                              : Icons.pause_rounded,
-                                        ),
-                                        label: Text(
-                                          isIdle
+                                        if (!isIdle) ...[
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            controller.countUp
+                                                ? '正计时 · ${isPaused ? '已暂停' : '专注中'}'
+                                                : switch (controller.phase) {
+                                                    TimerPhase.idle => '',
+                                                    TimerPhase.running =>
+                                                      '第 ${controller.currentGroup}/${controller.groupCount} 组 · '
+                                                          '第 ${controller.currentCycle}/${controller.cycleCount} 轮 · ${isPaused ? '已暂停' : '专注中'}',
+                                                    TimerPhase.interval =>
+                                                      '第 ${controller.currentGroup} 组 · '
+                                                          '第 ${controller.currentCycle} 轮完成 · ${isPaused ? '已暂停' : '休息中'}',
+                                                    TimerPhase.longInterval =>
+                                                      '第 ${controller.currentGroup}/${controller.groupCount} 组完成 · ${isPaused ? '已暂停' : '长休息'}',
+                                                  },
+                                            textAlign: TextAlign.center,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.bodyMedium
+                                                ?.copyWith(
+                                                  fontSize: 12,
+                                                  height: 1.1,
+                                                  color: theme
+                                                      .colorScheme
+                                                      .onSurfaceVariant,
+                                                ),
+                                          ),
+                                        ],
+                                        const SizedBox(height: 12),
+                                        Tooltip(
+                                          message: isIdle
                                               ? '开始专注'
-                                              : isPaused
-                                              ? '继续'
-                                              : '暂停',
-                                        ),
-                                        style: const ButtonStyle(
-                                          visualDensity: VisualDensity.compact,
-                                        ),
-                                      ),
-                                    ),
-                                    if (!isIdle)
-                                      Text(
-                                        '长按结束',
-                                        style: theme.textTheme.bodySmall?.copyWith(
-                                          fontSize: 11,
-                                          color: theme.colorScheme.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    if (isIdle)
-                                      SizedBox(
-                                        height: 28,
-                                        child: InkWell(
-                                          borderRadius: BorderRadius.circular(16),
-                                          onTap: () =>
-                                              controller.setCountUp(!controller.countUp),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              SizedBox(
-                                                width: 72,
-                                                child: FittedBox(
-                                                  fit: BoxFit.scaleDown,
-                                                  alignment: Alignment.centerLeft,
-                                                  child: ConstrainedBox(
-                                                    constraints: const BoxConstraints(
-                                                      minWidth: 72,
-                                                    ),
-                                                    child: const Text(
-                                                      '正计时',
-                                                      textAlign: TextAlign.left,
-                                                      maxLines: 1,
-                                                      softWrap: false,
-                                                      style: TextStyle(fontSize: 12),
-                                                    ),
+                                              : '点击${isPaused ? '继续' : '暂停'}，长按结束',
+                                          child: FilledButton.icon(
+                                            key: const Key(
+                                              'timer-primary-button',
+                                            ),
+                                            onPressed: isIdle
+                                                ? selected == null
+                                                      ? null
+                                                      : controller.startTimer
+                                                : controller.toggleTimerPause,
+                                            onLongPress: isIdle
+                                                ? null
+                                                : () => showTimerEndDialog(
+                                                    context,
+                                                    controller,
                                                   ),
-                                                ),
-                                              ),
-                                              Semantics(
-                                                label: '正计时',
-                                                child: Transform.scale(
-                                                  scale: 0.68,
-                                                  child: Switch(
-                                                    key: const Key(
-                                                      'timer-count-up-switch',
-                                                    ),
-                                                    value: controller.countUp,
-                                                    onChanged: controller.setCountUp,
-                                                    materialTapTargetSize:
-                                                        MaterialTapTargetSize.shrinkWrap,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
+                                            icon: Icon(
+                                              isIdle || isPaused
+                                                  ? Icons.play_arrow_rounded
+                                                  : Icons.pause_rounded,
+                                            ),
+                                            label: Text(
+                                              isIdle
+                                                  ? '开始专注'
+                                                  : isPaused
+                                                  ? '继续'
+                                                  : '暂停',
+                                            ),
+                                            style: const ButtonStyle(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                    if (defaultTargetPlatform == TargetPlatform.android)
-                                      SizedBox(
-                                        height: 28,
-                                        child: InkWell(
-                                          borderRadius: BorderRadius.circular(16),
-                                          onTap: () => controller.setFloatingTimerEnabled(
-                                            !controller.floatingTimerEnabled,
+                                        if (!isIdle)
+                                          Text(
+                                            '长按结束',
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                                  fontSize: 11,
+                                                  color: theme
+                                                      .colorScheme
+                                                      .onSurfaceVariant,
+                                                ),
                                           ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              SizedBox(
-                                                width: 72,
-                                                child: FittedBox(
-                                                  fit: BoxFit.scaleDown,
-                                                  alignment: Alignment.centerLeft,
-                                                  child: ConstrainedBox(
-                                                    constraints: const BoxConstraints(
-                                                      minWidth: 72,
-                                                    ),
-                                                    child: Text(
-                                                      controller.countUp
-                                                          ? '悬浮正计时'
-                                                          : '悬浮倒计时',
-                                                      textAlign: TextAlign.left,
-                                                      maxLines: 1,
-                                                      softWrap: false,
-                                                      style: const TextStyle(
-                                                        fontSize: 12,
+                                        if (isIdle)
+                                          SizedBox(
+                                            height: 28,
+                                            child: InkWell(
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                              onTap: () =>
+                                                  controller.setCountUp(
+                                                    !controller.countUp,
+                                                  ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  SizedBox(
+                                                    width: 72,
+                                                    child: FittedBox(
+                                                      fit: BoxFit.scaleDown,
+                                                      alignment:
+                                                          Alignment.centerLeft,
+                                                      child: ConstrainedBox(
+                                                        constraints:
+                                                            const BoxConstraints(
+                                                              minWidth: 72,
+                                                            ),
+                                                        child: const Text(
+                                                          '正计时',
+                                                          textAlign:
+                                                              TextAlign.left,
+                                                          maxLines: 1,
+                                                          softWrap: false,
+                                                          style: TextStyle(
+                                                            fontSize: 12,
+                                                          ),
+                                                        ),
                                                       ),
                                                     ),
                                                   ),
-                                                ),
+                                                  Semantics(
+                                                    label: '正计时',
+                                                    child: Transform.scale(
+                                                      scale: 0.68,
+                                                      child: Switch(
+                                                        key: const Key(
+                                                          'timer-count-up-switch',
+                                                        ),
+                                                        value:
+                                                            controller.countUp,
+                                                        onChanged: controller
+                                                            .setCountUp,
+                                                        materialTapTargetSize:
+                                                            MaterialTapTargetSize
+                                                                .shrinkWrap,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
-                                              Transform.scale(
-                                                scale: 0.68,
-                                                child: Switch(
-                                                  key: const Key('timer-floating-switch'),
-                                                  value: controller.floatingTimerEnabled,
-                                                  onChanged:
-                                                      controller.setFloatingTimerEnabled,
-                                                  materialTapTargetSize:
-                                                      MaterialTapTargetSize.shrinkWrap,
-                                                ),
-                                              ),
-                                            ],
+                                            ),
                                           ),
-                                        ),
-                                      ),
+                                        if (defaultTargetPlatform ==
+                                            TargetPlatform.android)
+                                          SizedBox(
+                                            height: 28,
+                                            child: InkWell(
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                              onTap: () => controller
+                                                  .setFloatingTimerEnabled(
+                                                    !controller
+                                                        .floatingTimerEnabled,
+                                                  ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  SizedBox(
+                                                    width: 72,
+                                                    child: FittedBox(
+                                                      fit: BoxFit.scaleDown,
+                                                      alignment:
+                                                          Alignment.centerLeft,
+                                                      child: ConstrainedBox(
+                                                        constraints:
+                                                            const BoxConstraints(
+                                                              minWidth: 72,
+                                                            ),
+                                                        child: Text(
+                                                          controller.countUp
+                                                              ? '悬浮正计时'
+                                                              : '悬浮倒计时',
+                                                          textAlign:
+                                                              TextAlign.left,
+                                                          maxLines: 1,
+                                                          softWrap: false,
+                                                          style:
+                                                              const TextStyle(
+                                                                fontSize: 12,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  Transform.scale(
+                                                    scale: 0.68,
+                                                    child: Switch(
+                                                      key: const Key(
+                                                        'timer-floating-switch',
+                                                      ),
+                                                      value: controller
+                                                          .floatingTimerEnabled,
+                                                      onChanged: controller
+                                                          .setFloatingTimerEnabled,
+                                                      materialTapTargetSize:
+                                                          MaterialTapTargetSize
+                                                              .shrinkWrap,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                                   ],
                                 ),
-                                ],
                               ),
                             ),
                           ),
@@ -303,45 +357,53 @@ class TimerScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          ...controller.timerPresets.indexed.map(
-                            (entry) => Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 2),
-                                child: Tooltip(
-                                  message: '长按修改配置名',
-                                  triggerMode: TooltipTriggerMode.manual,
-                                  child: GestureDetector(
-                                    onLongPress: () =>
-                                        _renamePreset(context, entry.$1, entry.$2.name),
-                                    child: ChoiceChip(
-                                      key: Key('timer-preset-${entry.$1}'),
-                                      label: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text(
-                                          '${entry.$2.name} ${entry.$2.countUp ? '正计时' : '${entry.$2.minutes}分'}',
-                                          maxLines: 1,
-                                          softWrap: false,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              ...controller.timerPresets.indexed.map(
+                                (entry) => Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 2,
+                                    ),
+                                    child: Tooltip(
+                                      message: '长按修改配置名',
+                                      triggerMode: TooltipTriggerMode.manual,
+                                      child: GestureDetector(
+                                        onLongPress: () => _renamePreset(
+                                          context,
+                                          entry.$1,
+                                          entry.$2.name,
+                                        ),
+                                        child: ChoiceChip(
+                                          key: Key('timer-preset-${entry.$1}'),
+                                          label: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: Text(
+                                              '${entry.$2.name} ${entry.$2.countUp ? '正计时' : '${entry.$2.minutes}分'}',
+                                              maxLines: 1,
+                                              softWrap: false,
+                                            ),
+                                          ),
+                                          labelPadding:
+                                              const EdgeInsets.symmetric(
+                                                horizontal: 3,
+                                              ),
+                                          selected:
+                                              controller
+                                                  .activeTimerPresetIndex ==
+                                              entry.$1,
+                                          onSelected: (_) => controller
+                                              .selectTimerPreset(entry.$1),
+                                          visualDensity: VisualDensity.compact,
+                                          showCheckmark: false,
                                         ),
                                       ),
-                                      labelPadding: const EdgeInsets.symmetric(
-                                        horizontal: 3,
-                                      ),
-                                      selected:
-                                          controller.activeTimerPresetIndex == entry.$1,
-                                      onSelected: (_) =>
-                                          controller.selectTimerPreset(entry.$1),
-                                      visualDensity: VisualDensity.compact,
-                                      showCheckmark: false,
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
+                            ],
                           ),
-                        ],
-                      ),
                           const SizedBox(height: 4),
                           Center(
                             child: Text(
@@ -409,16 +471,15 @@ class TimerScreen extends StatelessWidget {
   }
 
   Future<void> _editMinutes(BuildContext context) async {
-    final minutesController = TextEditingController(
-      text: controller.plannedMinutes.toString(),
-    );
+    final initialMinutes = controller.plannedMinutes.toString();
+    var editedMinutes = initialMinutes;
     String? errorText;
     final minutes = await showDialog<int>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
           void submit() {
-            final minutes = int.tryParse(minutesController.text);
+            final minutes = int.tryParse(editedMinutes);
             if (minutes == null ||
                 minutes <= 0 ||
                 minutes > AppController.maxMinutes) {
@@ -432,8 +493,9 @@ class TimerScreen extends StatelessWidget {
 
           return AlertDialog(
             title: const Text('自定义计时'),
-            content: TextField(
-              controller: minutesController,
+            content: TextFormField(
+              initialValue: initialMinutes,
+              onChanged: (value) => editedMinutes = value,
               autofocus: true,
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -445,7 +507,7 @@ class TimerScreen extends StatelessWidget {
                 counterText: '',
                 errorText: errorText,
               ),
-              onSubmitted: (_) => submit(),
+              onFieldSubmitted: (_) => submit(),
             ),
             actions: [
               TextButton(
@@ -459,7 +521,6 @@ class TimerScreen extends StatelessWidget {
       ),
     );
     if (minutes != null) controller.setPlannedMinutes(minutes);
-    minutesController.dispose();
   }
 
   Future<void> _renamePreset(
@@ -787,7 +848,7 @@ class _CategoryPicker extends StatelessWidget {
               value: category.id,
               child: Row(
                 children: [
-                  SizedBox(width: depth * 18),
+                  SizedBox(width: categoryIndent(depth)),
                   if (depth > 0) ...[
                     Icon(
                       Icons.subdirectory_arrow_right_rounded,

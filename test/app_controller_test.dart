@@ -486,21 +486,64 @@ void main() {
     restored.dispose();
   });
 
-  test('load is idempotent and recovers from invalid stored data', () async {
+  test('load is idempotent and preserves invalid stored data', () async {
     final storage = MemoryAppStorage();
     final controller = AppController(storage);
+    addTearDown(controller.dispose);
 
     await controller.load();
     await controller.load();
     expect(controller.categories, hasLength(4));
 
-    storage.value = {'categories': 'invalid'};
-    await controller.load();
+    final invalidData = {'categories': 'invalid'};
+    storage.value = invalidData;
+    await expectLater(controller.load(), throwsA(isA<TypeError>()));
+    expect(storage.value, same(invalidData));
+  });
 
-    expect(controller.categories, hasLength(4));
-    expect(controller.selectedCategoryId, 'work');
-    expect(controller.phase, TimerPhase.idle);
-    controller.dispose();
+  test(
+    'manual logs stay sorted and complete the plan on their start day',
+    () async {
+      final controller = AppController(MemoryAppStorage());
+      addTearDown(controller.dispose);
+      await controller.load();
+      final now = DateTime.now();
+      final yesterday = DateTime(now.year, now.month, now.day - 1);
+      controller.addPlan(
+        startDate: yesterday,
+        endDate: yesterday,
+        categoryId: 'work',
+        plannedMinutes: 60,
+      );
+      controller.addManualLog(categoryId: 'work', minutes: 1);
+      controller.addManualLog(
+        categoryId: 'work',
+        minutes: AppController.maxMinutes,
+      );
+      expect(controller.logs.first.actualSeconds, 60);
+      expect(controller.plans.single.isCompletedOn(yesterday), isTrue);
+      await controller.exportPortableData();
+    },
+  );
+
+  test('deleting a plan removes its generated entry only', () async {
+    final controller = AppController(MemoryAppStorage());
+    addTearDown(controller.dispose);
+    await controller.load();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    controller.addPlan(
+      startDate: today,
+      endDate: today,
+      categoryId: 'work',
+      plannedMinutes: 10,
+    );
+    final plan = controller.plans.single;
+    controller.setPlanCompleted(plan.id, today, true);
+    controller.addManualLog(categoryId: 'work', minutes: 10);
+    controller.deletePlan(plan.id);
+    expect(controller.logs.single.status, LogStatus.manuallyAdded);
+    await controller.exportPortableData();
   });
 
   test('rejects invalid selections and manual logs', () async {

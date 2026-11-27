@@ -11,6 +11,7 @@ import '../models/focus_category.dart';
 import '../models/time_log.dart';
 import '../services/app_platform_service.dart';
 import '../services/app_storage.dart';
+import '../services/sync_backup_models.dart';
 import '../services/webdav_sync_manager.dart';
 
 enum TimerPhase { idle, running, interval, longInterval }
@@ -75,6 +76,10 @@ class AppController extends ChangeNotifier {
     webDav?.attach(
       exportData: exportPortableData,
       importData: importPortableData,
+      importDataGuarded: (data, guard) =>
+          importPortableData(data, beforeReplace: guard),
+      localRevision: () => _dataRevision,
+      canApplyRemote: () => _loaded && phase == TimerPhase.idle,
     );
   }
 
@@ -101,6 +106,8 @@ class AppController extends ChangeNotifier {
   late final List<TimerPreset> _timerPresetsView = UnmodifiableListView(
     _timerPresets,
   );
+  final _timerTicks = ValueNotifier<int>(0);
+  Listenable get timerTicks => _timerTicks;
   Timer? _ticker;
   Timer? _midnightRefresh;
   Future<void> _pendingPersist = Future.value();
@@ -108,6 +115,7 @@ class AppController extends ChangeNotifier {
   int _lastNativeActionId = 0;
   String? _timerSessionId;
   int _lastGeneratedId = 0;
+  int _dataRevision = 0;
 
   TimerPhase _phase = TimerPhase.idle;
   String? _selectedCategoryId;
@@ -236,11 +244,6 @@ class AppController extends ChangeNotifier {
     _loaded = false;
     _ticker?.cancel();
     _midnightRefresh?.cancel();
-    _activeTimerPresetIndex = null;
-    _categories.clear();
-    _logs.clear();
-    _plans.clear();
-
     final data = await _storage.read();
     final nativeActions = await _getNativeTimerActions();
     if (data == null) {
@@ -256,68 +259,7 @@ class AppController extends ChangeNotifier {
       return;
     }
 
-    try {
-      final categoryData = (data['categories'] as List<Object?>?) ?? [];
-      _categories.addAll(
-        categoryData.map(
-          (item) =>
-              FocusCategory.fromJson((item as Map).cast<String, Object?>()),
-        ),
-      );
-      final logData = (data['logs'] as List<Object?>?) ?? [];
-      _logs.addAll(
-        logData.map(
-          (item) => TimeLog.fromJson((item as Map).cast<String, Object?>()),
-        ),
-      );
-      final planData = (data['plans'] as List<Object?>?) ?? [];
-      _plans.addAll(
-        planData.map(
-          (item) => DailyPlan.fromJson((item as Map).cast<String, Object?>()),
-        ),
-      );
-      if (_categories.isEmpty) _categories.addAll(_defaultCategories);
-      _repairCategoryParents();
-      _logs.removeWhere((log) => categoryById(log.categoryId) == null);
-      _plans.removeWhere((plan) => categoryById(plan.categoryId) == null);
-      _logs.sort((a, b) => b.startedAt.compareTo(a.startedAt));
-      _plans.sort((a, b) => a.startDate.compareTo(b.startDate));
-      _rememberExistingIds();
-
-      final timerData = (data['timer'] as Map?)?.cast<String, Object?>();
-      _timerPresets
-        ..clear()
-        ..addAll(_parseTimerPresets(data['timerPresets']));
-      _plannedMinutes = _validPlannedMinutes(data['plannedMinutes']);
-      _selectedCategoryId = data['selectedCategoryId'] as String?;
-      _themePreference = _parseThemePreference(data['themePreference']);
-      _accentColorValue =
-          data['accentColorValue'] as int? ?? defaultAccentColorValue;
-      _useSystemAccentColor = data['useSystemAccentColor'] == true;
-      _backgroundImagePath = data['backgroundImagePath'] as String?;
-      _floatingTimerEnabled = data['floatingTimerEnabled'] == true;
-      _cycleCount = _validCycleCount(data['cycleCount']);
-      _groupCount = _validGroupCount(data['groupCount']);
-      _intervalMinutes = cycleCount == 1
-          ? 0
-          : _validIntervalMinutes(data['intervalMinutes']);
-      _longIntervalMinutes = groupCount == 1
-          ? 0
-          : _validLongIntervalMinutes(data['longIntervalMinutes']);
-      _recordIntervals = data['recordIntervals'] == true;
-      _countUp = data['countUp'] == true;
-      _ensureSelectedCategory();
-      _restoreTimer(timerData);
-    } on FormatException {
-      _loadDefaults();
-      await _persist();
-    } on TypeError {
-      _loadDefaults();
-      await _persist();
-    } on ArgumentError {
-      _loadDefaults();
-      await _persist();
-    }
+    _applyStoredData(data);
     _loaded = true;
     await _applyNativeTimerActions(
       nativeActions.actions,
@@ -331,6 +273,64 @@ class AppController extends ChangeNotifier {
     unawaited(_updateTodayPlanWidget());
     _scheduleMidnightRefresh();
     notifyListeners();
+  }
+
+  void _applyStoredData(Map<String, Object?> data) {
+    _activeTimerPresetIndex = null;
+    _categories.clear();
+    _logs.clear();
+    _plans.clear();
+    final categoryData = (data['categories'] as List<Object?>?) ?? [];
+    _categories.addAll(
+      categoryData.map(
+        (item) => FocusCategory.fromJson((item as Map).cast<String, Object?>()),
+      ),
+    );
+    final logData = (data['logs'] as List<Object?>?) ?? [];
+    _logs.addAll(
+      logData.map(
+        (item) => TimeLog.fromJson((item as Map).cast<String, Object?>()),
+      ),
+    );
+    final planData = (data['plans'] as List<Object?>?) ?? [];
+    _plans.addAll(
+      planData.map(
+        (item) => DailyPlan.fromJson((item as Map).cast<String, Object?>()),
+      ),
+    );
+    if (_categories.isEmpty) _categories.addAll(_defaultCategories);
+    _repairCategoryParents();
+    final categoryIds = _categories.map((category) => category.id).toSet();
+    _logs.removeWhere((log) => !categoryIds.contains(log.categoryId));
+    _plans.removeWhere((plan) => !categoryIds.contains(plan.categoryId));
+    _logs.sort((a, b) => b.startedAt.compareTo(a.startedAt));
+    _plans.sort((a, b) => a.startDate.compareTo(b.startDate));
+    _rememberExistingIds();
+
+    final timerData = (data['timer'] as Map?)?.cast<String, Object?>();
+    _timerPresets
+      ..clear()
+      ..addAll(_parseTimerPresets(data['timerPresets']));
+    _plannedMinutes = _validPlannedMinutes(data['plannedMinutes']);
+    _selectedCategoryId = data['selectedCategoryId'] as String?;
+    _themePreference = _parseThemePreference(data['themePreference']);
+    _accentColorValue =
+        data['accentColorValue'] as int? ?? defaultAccentColorValue;
+    _useSystemAccentColor = data['useSystemAccentColor'] == true;
+    _backgroundImagePath = data['backgroundImagePath'] as String?;
+    _floatingTimerEnabled = data['floatingTimerEnabled'] == true;
+    _cycleCount = _validCycleCount(data['cycleCount']);
+    _groupCount = _validGroupCount(data['groupCount']);
+    _intervalMinutes = cycleCount == 1
+        ? 0
+        : _validIntervalMinutes(data['intervalMinutes']);
+    _longIntervalMinutes = groupCount == 1
+        ? 0
+        : _validLongIntervalMinutes(data['longIntervalMinutes']);
+    _recordIntervals = data['recordIntervals'] == true;
+    _countUp = data['countUp'] == true;
+    _ensureSelectedCategory();
+    _restoreTimer(timerData);
   }
 
   FocusCategory? categoryById(String id) =>
@@ -720,8 +720,7 @@ class AppController extends ChangeNotifier {
         _sessionStartedAt != null &&
         (phase == TimerPhase.running || recordIntervals)) {
       final now = DateTime.now();
-      _logs.insert(
-        0,
+      _insertLog(
         TimeLog(
           id: _newId(),
           categoryId: selectedCategoryId!,
@@ -734,7 +733,7 @@ class AppController extends ChangeNotifier {
           note: countUp ? '正计时' : _breakLogNote(phase),
         ),
       );
-      _syncPlanCompletions(now);
+      _syncPlanCompletions(_sessionStartedAt!);
     }
     _resetTimer();
     unawaited(_platform?.cancelTimer());
@@ -864,12 +863,12 @@ class AppController extends ChangeNotifier {
       return;
     }
     final now = DateTime.now();
-    _logs.insert(
-      0,
+    final startedAt = now.subtract(Duration(minutes: minutes));
+    _insertLog(
       TimeLog(
         id: _newId(),
         categoryId: categoryId,
-        startedAt: now.subtract(Duration(minutes: minutes)),
+        startedAt: startedAt,
         endedAt: now,
         plannedSeconds: minutes * 60,
         actualSeconds: minutes * 60,
@@ -877,9 +876,23 @@ class AppController extends ChangeNotifier {
         note: note?.trim().isEmpty == true ? null : note?.trim(),
       ),
     );
-    _syncPlanCompletions(now);
+    _syncPlanCompletions(startedAt);
     notifyListeners();
     _schedulePersist();
+  }
+
+  void _insertLog(TimeLog log) {
+    var low = 0;
+    var high = _logs.length;
+    while (low < high) {
+      final middle = low + (high - low) ~/ 2;
+      if (_logs[middle].startedAt.isAfter(log.startedAt)) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    _logs.insert(low, log);
   }
 
   void deleteLog(String id) {
@@ -932,8 +945,7 @@ class AppController extends ChangeNotifier {
     _plans[index] = plan.withCompletion(date, completed);
     if (completed) {
       final startedAt = DateTime(date.year, date.month, date.day);
-      _logs.insert(
-        0,
+      _insertLog(
         TimeLog(
           id: 'plan:${plan.id}:${DailyPlan.dayKey(date)}',
           categoryId: plan.categoryId,
@@ -945,7 +957,6 @@ class AppController extends ChangeNotifier {
           note: '每日计划完成',
         ),
       );
-      _logs.sort((a, b) => b.startedAt.compareTo(a.startedAt));
     } else {
       final generatedId = 'plan:${plan.id}:${DailyPlan.dayKey(date)}';
       final previousLength = _logs.length;
@@ -956,6 +967,7 @@ class AppController extends ChangeNotifier {
               log.categoryId == plan.categoryId &&
               DailyPlan.dayKey(log.startedAt) == DailyPlan.dayKey(date) &&
               log.actualSeconds == plan.plannedMinutes * 60 &&
+              !log.id.startsWith('plan:') &&
               log.note == '每日计划完成',
         );
         if (legacyIndex != -1) _logs.removeAt(legacyIndex);
@@ -970,6 +982,17 @@ class AppController extends ChangeNotifier {
     final previousLength = _plans.length;
     _plans.removeWhere((plan) => plan.id == id);
     if (_plans.length == previousLength) return;
+    final deletedDates = <DateTime>{};
+    _logs.removeWhere((log) {
+      if (log.id != 'plan:$id:${DailyPlan.dayKey(log.startedAt)}') return false;
+      deletedDates.add(
+        DateTime(log.startedAt.year, log.startedAt.month, log.startedAt.day),
+      );
+      return true;
+    });
+    for (final date in deletedDates) {
+      _syncPlanCompletions(date);
+    }
     notifyListeners();
     _schedulePersist();
   }
@@ -1097,7 +1120,7 @@ class AppController extends ChangeNotifier {
       if (!countUp && remainingSeconds <= 0) {
         _completeTimer();
       } else {
-        notifyListeners();
+        _timerTicks.value++;
       }
     });
   }
@@ -1136,8 +1159,7 @@ class AppController extends ChangeNotifier {
         _sessionStartedAt ??
         endedAt.subtract(Duration(seconds: currentPhaseSeconds));
     if (completedPhase == TimerPhase.running || recordIntervals) {
-      _logs.insert(
-        0,
+      _insertLog(
         TimeLog(
           id: _newId(),
           categoryId: selectedCategoryId!,
@@ -1152,7 +1174,7 @@ class AppController extends ChangeNotifier {
           note: _breakLogNote(completedPhase),
         ),
       );
-      _syncPlanCompletions(endedAt);
+      _syncPlanCompletions(start);
     }
     if (completedPhase == TimerPhase.running && currentCycle < cycleCount) {
       _setTimerPhase(TimerPhase.interval, endedAt);
@@ -1239,15 +1261,19 @@ class AppController extends ChangeNotifier {
             .toInt();
     final start = timerData['sessionStartedAt'] as String?;
     final target = timerData['targetEndAt'] as String?;
-    _sessionStartedAt = start == null ? null : DateTime.tryParse(start);
+    _sessionStartedAt = start == null
+        ? null
+        : DateTime.tryParse(start)?.toLocal();
     _timerSessionId = timerData['sessionId'] as String? ?? start;
     final lastActionId = timerData['lastNativeActionId'];
     _lastNativeActionId = lastActionId is int && lastActionId > 0
         ? lastActionId
         : 0;
-    _targetEndAt = target == null ? null : DateTime.tryParse(target);
+    _targetEndAt = target == null ? null : DateTime.tryParse(target)?.toLocal();
     final pausedAt = timerData['pausedAt'] as String?;
-    _pausedAt = pausedAt == null ? null : DateTime.tryParse(pausedAt);
+    _pausedAt = pausedAt == null
+        ? null
+        : DateTime.tryParse(pausedAt)?.toLocal();
 
     if (phase == TimerPhase.idle ||
         _sessionStartedAt == null ||
@@ -1297,58 +1323,61 @@ class AppController extends ChangeNotifier {
         .where((category) => category.isArchived == archived)
         .toList();
     final ids = matches.map((category) => category.id).toSet();
-    final result = <FocusCategory>[];
-
-    void addBranch(FocusCategory category) {
-      result.add(category);
-      for (final child in matches.where(
-        (item) => item.parentId == category.id,
-      )) {
-        addBranch(child);
-      }
+    final children = <String?, List<FocusCategory>>{};
+    for (final category in matches) {
+      final parent = ids.contains(category.parentId) ? category.parentId : null;
+      (children[parent] ??= []).add(category);
     }
-
-    for (final category in matches.where(
-      (item) => item.parentId == null || !ids.contains(item.parentId),
-    )) {
-      addBranch(category);
+    final result = <FocusCategory>[];
+    final pending = <FocusCategory>[...?children[null]?.reversed];
+    while (pending.isNotEmpty) {
+      final category = pending.removeLast();
+      result.add(category);
+      final branch = children.remove(category.id);
+      if (branch != null) pending.addAll(branch.reversed);
     }
     return result;
   }
 
   Set<String> _subtreeIds(String categoryId) {
-    final ids = <String>{categoryId};
-    var changed = true;
-    while (changed) {
-      changed = false;
-      for (final category in _categories) {
-        if (category.parentId != null &&
-            ids.contains(category.parentId) &&
-            ids.add(category.id)) {
-          changed = true;
-        }
-      }
+    final children = <String, List<String>>{};
+    for (final category in _categories) {
+      final parent = category.parentId;
+      if (parent != null) (children[parent] ??= []).add(category.id);
+    }
+    final ids = <String>{};
+    final pending = [categoryId];
+    while (pending.isNotEmpty) {
+      final id = pending.removeLast();
+      if (!ids.add(id)) continue;
+      final branch = children[id];
+      if (branch != null) pending.addAll(branch);
     }
     return ids;
   }
 
   void _repairCategoryParents() {
-    for (var index = 0; index < _categories.length; index++) {
-      final category = _categories[index];
-      final visited = <String>{category.id};
-      var parentId = category.parentId;
-      var valid = true;
-      while (parentId != null) {
-        final parent = categoryById(parentId);
-        if (parent == null || !visited.add(parentId)) {
-          valid = false;
+    final indices = {
+      for (var index = 0; index < _categories.length; index++)
+        _categories[index].id: index,
+    };
+    final checked = <String>{};
+    for (final category in _categories) {
+      final branch = <String>{};
+      var current = category;
+      while (!checked.contains(current.id) && branch.add(current.id)) {
+        final parentId = current.parentId;
+        if (parentId == null) break;
+        final parentIndex = indices[parentId];
+        if (parentIndex == null || branch.contains(parentId)) {
+          _categories[indices[current.id]!] = current.copyWith(
+            clearParent: true,
+          );
           break;
         }
-        parentId = parent.parentId;
+        current = _categories[parentIndex];
       }
-      if (!valid) {
-        _categories[index] = category.copyWith(clearParent: true);
-      }
+      checked.addAll(branch);
     }
   }
 
@@ -1418,11 +1447,11 @@ class AppController extends ChangeNotifier {
     'timer': {
       'phase': phase.name,
       'remainingSeconds': remainingSeconds,
-      'sessionStartedAt': _sessionStartedAt?.toIso8601String(),
+      'sessionStartedAt': _sessionStartedAt?.toUtc().toIso8601String(),
       'sessionId': _timerSessionId,
       'lastNativeActionId': _lastNativeActionId,
-      'targetEndAt': _targetEndAt?.toIso8601String(),
-      'pausedAt': _pausedAt?.toIso8601String(),
+      'targetEndAt': _targetEndAt?.toUtc().toIso8601String(),
+      'pausedAt': _pausedAt?.toUtc().toIso8601String(),
       'pausedMilliseconds': _pausedDuration.inMilliseconds,
       'currentCycle': currentCycle,
       'currentGroup': currentGroup,
@@ -1476,9 +1505,13 @@ class AppController extends ChangeNotifier {
     return data;
   }
 
-  Future<void> importPortableData(Map<String, Object?> source) async {
+  Future<void> importPortableData(
+    Map<String, Object?> source, {
+    VoidCallback? beforeReplace,
+  }) async {
     final data = (jsonDecode(jsonEncode(source)) as Map)
         .cast<String, Object?>();
+    validatePortableAppData(data);
     final background = (data.remove('backgroundImage') as Map?)
         ?.cast<String, Object?>();
     String? restoredBackgroundPath;
@@ -1505,14 +1538,34 @@ class AppController extends ChangeNotifier {
       'currentCycle': 1,
       'currentGroup': 1,
     };
-    _ticker?.cancel();
-    await _platform?.cancelTimer();
-    await _pendingPersist;
-    await _storage.write(data);
-    await load();
+    final replace = _pendingPersist.catchError((Object _) {}).then((_) async {
+      beforeReplace?.call();
+      await _storage.write(data);
+      try {
+        beforeReplace?.call();
+      } catch (_) {
+        await _storage.write(_dataSnapshot());
+        rethrow;
+      }
+      final wasTiming = phase != TimerPhase.idle;
+      _ticker?.cancel();
+      _applyStoredData(data);
+      final plansChanged = _syncPlanCompletions(DateTime.now());
+      _scheduleMidnightRefresh();
+      if (wasTiming) unawaited(_platform?.cancelTimer());
+      notifyListeners();
+      if (plansChanged) {
+        await _persist();
+      } else {
+        unawaited(_updateTodayPlanWidget());
+      }
+    });
+    _pendingPersist = replace.catchError((Object _) {});
+    await replace;
   }
 
   void _schedulePersist() {
+    _dataRevision++;
     _pendingPersist = _pendingPersist.catchError((Object _) {}).then((_) async {
       await _persist();
       webDav?.markLocalChanged();
@@ -1756,6 +1809,7 @@ class AppController extends ChangeNotifier {
     _disposed = true;
     _ticker?.cancel();
     _midnightRefresh?.cancel();
+    _timerTicks.dispose();
     webDav?.dispose();
     super.dispose();
   }

@@ -46,7 +46,7 @@ void main() {
       'categories': [category('work')],
       'logs': <Object?>[],
       'plans': <Object?>[],
-      'backgroundImage': {'mimeType': 'image/png', 'base64': 'AA=='},
+      'backgroundImage': {'encoding': 'base64', 'bytes': 'AA=='},
       'futureSetting': {'nested': true},
     });
 

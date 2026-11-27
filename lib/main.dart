@@ -14,7 +14,6 @@ Future<void> main() async {
   final binding = WidgetsFlutterBinding.ensureInitialized();
   final platform = AppPlatformService();
   final webDav = WebDavSyncManager();
-  await webDav.load();
   final controller = AppController(
     SharedPreferencesAppStorage(),
     platform,
@@ -25,7 +24,14 @@ Future<void> main() async {
     binding.lifecycleState == null ||
         binding.lifecycleState == AppLifecycleState.resumed,
   );
-  await controller.load();
+  try {
+    await webDav.load();
+    await controller.load();
+  } catch (_) {
+    controller.dispose();
+    runApp(const _StartupError());
+    return;
+  }
   await platform.listenForNotificationActions(
     () {
       unawaited(
@@ -45,6 +51,45 @@ Future<void> main() async {
   );
   runApp(TomatoLogApp(controller: controller, navigatorKey: navigatorKey));
   unawaited(webDav.runAutomaticTasks());
+}
+
+class _StartupError extends StatefulWidget {
+  const _StartupError();
+
+  @override
+  State<_StartupError> createState() => _StartupErrorState();
+}
+
+class _StartupErrorState extends State<_StartupError> {
+  bool _retrying = false;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    home: Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('暂时读取不到本机数据'),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: _retrying
+                  ? null
+                  : () async {
+                      setState(() => _retrying = true);
+                      try {
+                        await main();
+                      } finally {
+                        if (mounted) setState(() => _retrying = false);
+                      }
+                    },
+              child: const Text('重试'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class TomatoLogApp extends StatefulWidget {

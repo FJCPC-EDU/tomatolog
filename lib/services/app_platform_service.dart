@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -11,6 +12,7 @@ import '../ui/ui_helpers.dart';
 class AppPlatformService {
   static const _channel = MethodChannel('tomatolog/platform');
   final _iconCache = <String, Uint8List>{};
+  final _pendingIcons = <String, Future<Uint8List?>>{};
   int _timerGeneration = 0;
   int _floatingTimerGeneration = 0;
 
@@ -230,7 +232,10 @@ class AppPlatformService {
                     : math.max(0, remainingSeconds)) *
                 1000;
     final wait = Stopwatch()..start();
-    final icon = await _notificationIcon(iconKey);
+    final onlineIcon = isIconifyIcon(iconKey);
+    final icon = onlineIcon
+        ? _iconCache[iconKey]
+        : await _notificationIcon(iconKey);
     if (generation != _timerGeneration) return;
     final delaySeconds = paused ? 0 : wait.elapsed.inSeconds;
     final arguments = <String, Object?>{
@@ -254,10 +259,13 @@ class AppPlatformService {
       'timeBaseMillis': timeBase,
       'snapshotAtMillis': snapshotAtMillis,
     };
-    await _invoke<void>(
+    final showing = _invoke<void>(
       'showTimer',
       icon == null ? arguments : {...arguments, 'icon': icon},
     );
+    // Cache for the next snapshot without resending this timer after the fetch.
+    if (onlineIcon && icon == null) unawaited(_notificationIcon(iconKey));
+    await showing;
   }
 
   Future<void> cancelTimer() {
@@ -287,6 +295,15 @@ class AppPlatformService {
   Future<Uint8List?> _notificationIcon(String key) async {
     final cached = _iconCache[key];
     if (cached != null) return cached;
+    return _pendingIcons.putIfAbsent(
+      key,
+      () => _renderNotificationIcon(key).whenComplete(() {
+        _pendingIcons.remove(key);
+      }),
+    );
+  }
+
+  Future<Uint8List?> _renderNotificationIcon(String key) async {
     try {
       const size = 96;
       final recorder = ui.PictureRecorder();

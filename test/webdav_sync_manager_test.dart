@@ -50,6 +50,7 @@ void main() {
       final files = <String, List<int>>{};
       final etags = <String, String>{};
       var revision = 0;
+      void Function()? onGet;
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((request) async {
         final path = request.uri.path;
@@ -62,11 +63,15 @@ void main() {
         } else if (request.method == 'PROPFIND') {
           request.response.statusCode = 207;
         } else if (request.method == 'GET') {
+          onGet?.call();
           final bytes = files[path];
           if (bytes == null) {
             request.response.statusCode = HttpStatus.notFound;
           } else {
-            request.response.headers.set(HttpHeaders.etagHeader, etags[path]!);
+            final etag = etags[path];
+            if (etag != null) {
+              request.response.headers.set(HttpHeaders.etagHeader, etag);
+            }
             request.response.add(bytes);
           }
         } else if (request.method == 'PUT') {
@@ -94,11 +99,20 @@ void main() {
       });
 
       var local = _appData(['work']);
+      var localRevision = 0;
+      var timerActive = false;
+      void Function()? beforeImport;
       final imported = <Map<String, Object?>>[];
       final manager = WebDavSyncManager()
         ..attach(
           exportData: () async => local,
-          importData: (data) async {
+          importData: (_) async => fail('expected guarded import'),
+          localRevision: () => localRevision,
+          canApplyRemote: () => !timerActive,
+          importDataGuarded: (data, guard) async {
+            await Future<void>.value();
+            beforeImport?.call();
+            guard();
             local = data;
             imported.add(data);
           },
@@ -131,9 +145,66 @@ void main() {
       );
       files[syncPath] = utf8.encode(remote.encode());
       etags[syncPath] = '"${++revision}"';
+      final previousBase = preferences.getString('webdav_sync_base');
+      Matcher stateErrorContaining(String message) => throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          contains(message),
+        ),
+      );
+      final localChanged = stateErrorContaining('本机数据有更新');
+      final timingActive = stateErrorContaining('结束当前计时');
+      onGet = () {
+        local = {...local, 'themePreference': 'dark'};
+        localRevision++;
+        manager.markLocalChanged();
+      };
+      await expectLater(manager.syncNow(), localChanged);
+      onGet = null;
+      expect(imported, isEmpty);
+      expect(local['themePreference'], 'dark');
+      expect(preferences.getString('webdav_sync_base'), previousBase);
+      expect(
+        SyncDocument.decode(utf8.decode(files[syncPath]!)).data,
+        remote.data,
+      );
+
+      timerActive = true;
+      await expectLater(manager.syncNow(), timingActive);
+      expect(imported, isEmpty);
+      expect(preferences.getString('webdav_sync_base'), previousBase);
+      expect(
+        SyncDocument.decode(utf8.decode(files[syncPath]!)).data,
+        remote.data,
+      );
+
+      timerActive = false;
+      final previousEtag = etags.remove(syncPath);
+      await expectLater(
+        manager.syncNow(),
+        throwsA(
+          predicate<Object>((error) => error.toString().contains('强 ETag')),
+        ),
+      );
+      etags[syncPath] = previousEtag!;
+      expect(preferences.getString('webdav_sync_base'), previousBase);
+      expect(
+        SyncDocument.decode(utf8.decode(files[syncPath]!)).data,
+        remote.data,
+      );
+
+      beforeImport = () => timerActive = true;
+      await expectLater(manager.syncNow(), timingActive);
+      beforeImport = null;
+      expect(imported, isEmpty);
+      expect(preferences.getString('webdav_sync_base'), previousBase);
+
+      timerActive = false;
       await manager.syncNow();
       expect(imported, isNotEmpty);
       expect((local['categories'] as List), hasLength(2));
+      expect(local['themePreference'], 'dark');
 
       await manager.createBackup();
       expect(manager.backups, hasLength(1));
@@ -141,6 +212,10 @@ void main() {
       final backup = manager.backups.single;
 
       local = _appData(['work']);
+      timerActive = true;
+      await expectLater(manager.restoreBackup(backup), timingActive);
+      expect((local['categories'] as List), hasLength(1));
+      timerActive = false;
       await manager.restoreBackup(backup);
       expect((local['categories'] as List), hasLength(2));
       await manager.deleteBackup(backup);
