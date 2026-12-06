@@ -164,30 +164,28 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 24, 20, 100),
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text('分类', style: theme.textTheme.headlineMedium),
+          PageHeader(
+            title: '分类',
+            subtitle: '一级分类下可以继续创建子分类。',
+            trailing: TextButton.icon(
+              onPressed: _collapsedIds.isEmpty
+                  ? _collapseAll
+                  : () => setState(_collapsedIds.clear),
+              icon: Icon(
+                _collapsedIds.isEmpty
+                    ? Icons.unfold_less_rounded
+                    : Icons.unfold_more_rounded,
               ),
-              TextButton.icon(
-                onPressed: _collapsedIds.isEmpty
-                    ? _collapseAll
-                    : () => setState(_collapsedIds.clear),
-                icon: Icon(
-                  _collapsedIds.isEmpty
-                      ? Icons.unfold_less_rounded
-                      : Icons.unfold_more_rounded,
-                ),
-                label: Text(_collapsedIds.isEmpty ? '一键折叠' : '全部展开'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '一级分类下可以继续创建子分类。',
-            style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+              label: Text(_collapsedIds.isEmpty ? '一键折叠' : '全部展开'),
+            ),
           ),
           const SizedBox(height: 22),
+          if (active.isEmpty)
+            const EmptyStateCard(
+              icon: Icons.category_outlined,
+              title: '还没有可用分类',
+              description: '点右下角新建一个分类',
+            ),
           ...categoryCards(active),
           if (archived.isNotEmpty) ...[
             const SizedBox(height: 18),

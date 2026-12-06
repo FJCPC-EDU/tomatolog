@@ -66,12 +66,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
       children: [
-        Text('日历与统计', style: theme.textTheme.headlineMedium),
-        const SizedBox(height: 4),
-        Text(
-          '查看计划完成情况和专注时间。',
-          style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-        ),
+        const PageHeader(title: '日历与统计', subtitle: '查看计划完成情况和专注时间。'),
         const SizedBox(height: 16),
         _buildCalendar(context, dailySeconds),
         const SizedBox(height: 20),
@@ -93,9 +88,10 @@ class _InsightsScreenState extends State<InsightsScreen> {
         ),
         const SizedBox(height: 8),
         if (selectedPlans.isEmpty)
-          Text(
-            '当天没有计划',
-            style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+          const EmptyStateCard(
+            icon: Icons.event_note_rounded,
+            title: '当天没有计划',
+            description: '点右上角为这一天添加循环计划',
           )
         else
           ...selectedPlans.map(
@@ -109,15 +105,21 @@ class _InsightsScreenState extends State<InsightsScreen> {
             ),
           ),
         const SizedBox(height: 24),
-        SegmentedButton<_StatsPeriod>(
-          segments: const [
-            ButtonSegment(value: _StatsPeriod.day, label: Text('日')),
-            ButtonSegment(value: _StatsPeriod.week, label: Text('周')),
-            ButtonSegment(value: _StatsPeriod.month, label: Text('月')),
-          ],
-          selected: {_period},
-          showSelectedIcon: false,
-          onSelectionChanged: (value) => setState(() => _period = value.first),
+        Text('专注统计', style: theme.textTheme.titleLarge),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<_StatsPeriod>(
+            segments: const [
+              ButtonSegment(value: _StatsPeriod.day, label: Text('日')),
+              ButtonSegment(value: _StatsPeriod.week, label: Text('周')),
+              ButtonSegment(value: _StatsPeriod.month, label: Text('月')),
+            ],
+            selected: {_period},
+            showSelectedIcon: false,
+            onSelectionChanged: (value) =>
+                setState(() => _period = value.first),
+          ),
         ),
         const SizedBox(height: 12),
         Card(
@@ -127,18 +129,40 @@ class _InsightsScreenState extends State<InsightsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_rangeLabel(range), style: theme.textTheme.titleMedium),
+                Text(
+                  _rangeLabel(range),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: theme.colorScheme.onPrimaryContainer,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 Text(
                   formatMinutes(total),
                   style: theme.textTheme.headlineMedium?.copyWith(
                     fontWeight: FontWeight.w700,
+                    color: theme.colorScheme.onPrimaryContainer,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '$logCount 条记录 · '
-                  '${planStats.completed}/${planStats.total} 项计划完成',
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _SummaryStat(value: '$logCount', label: '条记录'),
+                    ),
+                    Container(
+                      width: 1,
+                      height: 32,
+                      color: theme.colorScheme.onPrimaryContainer.withValues(
+                        alpha: 0.2,
+                      ),
+                    ),
+                    Expanded(
+                      child: _SummaryStat(
+                        value: '${planStats.completed}/${planStats.total}',
+                        label: '项计划完成',
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -148,9 +172,10 @@ class _InsightsScreenState extends State<InsightsScreen> {
         Text('分类统计', style: theme.textTheme.titleLarge),
         const SizedBox(height: 10),
         if (categorySeconds.isEmpty)
-          Text(
-            '这个周期还没有专注记录',
-            style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+          const EmptyStateCard(
+            icon: Icons.hourglass_empty_rounded,
+            title: '这个周期还没有专注记录',
+            description: '换一个日期或周期看看',
           )
         else ...[
           Semantics(
@@ -495,6 +520,35 @@ List<({String categoryId, int seconds})> _sortedCategorySeconds(
 }
 
 String _chineseDate(DateTime date) => '${date.year}年${date.month}月${date.day}日';
+
+class _SummaryStat extends StatelessWidget {
+  const _SummaryStat({required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: theme.colorScheme.onPrimaryContainer,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: TextStyle(color: theme.colorScheme.onPrimaryContainer),
+        ),
+      ],
+    );
+  }
+}
 
 ({int total, int completed}) _planOccurrenceStats(
   AppController controller,

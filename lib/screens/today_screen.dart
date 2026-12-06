@@ -30,30 +30,30 @@ class TodayScreen extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
       children: [
-        Row(
-          children: [
-            Expanded(child: Text('今天', style: theme.textTheme.headlineMedium)),
-            IconButton.filledTonal(
-              tooltip: '添加每日计划',
-              onPressed: () => showPlanDialog(context, controller, now),
-              icon: const Icon(Icons.add_task_rounded),
-            ),
-            const SizedBox(width: 8),
-            IconButton.filledTonal(
-              tooltip: '设置',
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => SettingsScreen(controller: controller),
-                ),
+        PageHeader(
+          title: '今天',
+          subtitle: '${now.month}月${now.day}日，把时间花在重要的事上。',
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton.filledTonal(
+                tooltip: '添加每日计划',
+                onPressed: () => showPlanDialog(context, controller, now),
+                icon: const Icon(Icons.add_task_rounded),
               ),
-              icon: const Icon(Icons.settings_outlined),
-            ),
-          ],
-        ),
-        Text(
-          '${now.month}月${now.day}日，把时间花在重要的事上。',
-          style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+              const SizedBox(width: 8),
+              IconButton.filledTonal(
+                tooltip: '设置',
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => SettingsScreen(controller: controller),
+                  ),
+                ),
+                icon: const Icon(Icons.settings_outlined),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 20),
         Container(
@@ -81,23 +81,49 @@ class TodayScreen extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(height: 14),
-              Text(
-                '$logCount 条记录 · '
-                '${todayPlans.where((plan) => plan.isCompletedOn(now)).length}/'
-                '${todayPlans.length} 项计划',
-                style: const TextStyle(color: Colors.white),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: _HeroStat(value: '$logCount', label: '条记录'),
+                  ),
+                  Container(
+                    width: 1,
+                    height: 32,
+                    color: Colors.white.withValues(alpha: 0.3),
+                  ),
+                  Expanded(
+                    child: _HeroStat(
+                      value:
+                          '${todayPlans.where((plan) => plan.isCompletedOn(now)).length}'
+                          '/${todayPlans.length}',
+                      label: '项计划',
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
         ),
         const SizedBox(height: 24),
-        Text('今日计划', style: theme.textTheme.titleLarge),
+        Row(
+          children: [
+            Expanded(child: Text('今日计划', style: theme.textTheme.titleLarge)),
+            if (todayPlans.isNotEmpty)
+              Text(
+                '已完成 '
+                '${todayPlans.where((plan) => plan.isCompletedOn(now)).length}'
+                '/${todayPlans.length}',
+                style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+              ),
+          ],
+        ),
         const SizedBox(height: 10),
         if (todayPlans.isEmpty)
-          const _EmptyCard(
+          const EmptyStateCard(
             icon: Icons.event_note_rounded,
-            text: '还没有计划，点击右上角添加',
+            title: '还没有计划',
+            description: '点击右上角添加每日循环计划',
           )
         else
           ...todayPlans.map(
@@ -110,9 +136,10 @@ class TodayScreen extends StatelessWidget {
         Text('分类用时', style: theme.textTheme.titleLarge),
         const SizedBox(height: 10),
         if (usedCategories.isEmpty)
-          const _EmptyCard(
+          const EmptyStateCard(
             icon: Icons.hourglass_empty_rounded,
-            text: '今天还没有时间记录',
+            title: '今天还没有时间记录',
+            description: '完成一次计时后，这里会显示各分类的用时',
           )
         else
           ...usedCategories.map((category) {
@@ -239,27 +266,32 @@ class PlanTile extends StatelessWidget {
   }
 }
 
-class _EmptyCard extends StatelessWidget {
-  const _EmptyCard({required this.icon, required this.text});
+class _HeroStat extends StatelessWidget {
+  const _HeroStat({required this.value, required this.label});
 
-  final IconData icon;
-  final String text;
+  final String value;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Card(
-      color: Theme.of(context).colorScheme.surfaceContainerLowest,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Row(
-          children: [
-            Icon(icon, color: color),
-            const SizedBox(width: 12),
-            Text(text, style: TextStyle(color: color)),
-          ],
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            height: 1.1,
+          ),
         ),
-      ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: TextStyle(color: Colors.white.withValues(alpha: 0.85)),
+        ),
+      ],
     );
   }
 }

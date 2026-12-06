@@ -12,7 +12,8 @@ class LogsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final logs = controller.logs;
+    final logs = [...controller.logs]
+      ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
     return Scaffold(
       backgroundColor: Colors.transparent,
       floatingActionButton: FloatingActionButton.extended(
@@ -23,24 +24,23 @@ class LogsScreen extends StatelessWidget {
       ),
       body: CustomScrollView(
         slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
+          const SliverPadding(
+            padding: EdgeInsets.fromLTRB(20, 24, 20, 16),
             sliver: SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('时间日志', style: theme.textTheme.headlineMedium),
-                  const SizedBox(height: 4),
-                  Text(
-                    '每一次投入，都值得被看见。',
-                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-                  ),
-                ],
-              ),
+              child: PageHeader(title: '时间日志', subtitle: '每一次投入，都值得被看见。'),
             ),
           ),
           if (logs.isEmpty)
-            const SliverFillRemaining(hasScrollBody: false, child: _EmptyLogs())
+            const SliverPadding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              sliver: SliverToBoxAdapter(
+                child: EmptyStateCard(
+                  icon: Icons.receipt_long_outlined,
+                  title: '暂无时间记录',
+                  description: '完成一次计时，或点右下角手动补记',
+                ),
+              ),
+            )
           else
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
@@ -51,61 +51,98 @@ class LogsScreen extends StatelessWidget {
                   final log = logs[index];
                   final category = controller.categoryById(log.categoryId);
                   if (category == null) return const SizedBox.shrink();
-                  return Card(
-                    color: theme.colorScheme.surfaceContainerLowest,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(24),
-                      onLongPress: () => _confirmDelete(context, log),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Row(
-                          children: [
-                            CategoryAvatar(category: category),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
+                  final startedAt = log.startedAt.toLocal();
+                  final previous = index == 0 ? null : logs[index - 1];
+                  final newDay =
+                      previous == null ||
+                      !DateUtils.isSameDay(
+                        previous.startedAt.toLocal(),
+                        startedAt,
+                      );
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (newDay) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10, top: 4),
+                          child: Text(
+                            _dayLabel(startedAt),
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                      Card(
+                        color: theme.colorScheme.surfaceContainerLowest,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(24),
+                          onLongPress: () => _confirmDelete(context, log),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                CategoryAvatar(category: category),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Expanded(
-                                        child: Text(
-                                          controller.categoryPath(category),
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w600,
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              controller.categoryPath(category),
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
                                           ),
-                                        ),
+                                          Text(
+                                            formatMinutes(log.actualSeconds),
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                      Text(
-                                        formatMinutes(log.actualSeconds),
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                        ),
+                                      const SizedBox(height: 6),
+                                      Row(
+                                        children: [
+                                          StatusBadge(status: log.status),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              formatDate(startedAt),
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                    color: theme
+                                                        .colorScheme
+                                                        .onSurfaceVariant,
+                                                  ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
+                                      if (log.note != null) ...[
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          log.note!,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
                                     ],
                                   ),
-                                  const SizedBox(height: 5),
-                                  Text(
-                                    '${formatDate(log.startedAt)} · ${logStatusLabel(log.status)}',
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: theme.colorScheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  if (log.note != null) ...[
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      log.note!,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ],
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   );
                 },
               ),
@@ -113,6 +150,16 @@ class LogsScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  String _dayLabel(DateTime date) {
+    final now = DateTime.now();
+    final prefix = DateUtils.isSameDay(date, now)
+        ? '今天 · '
+        : DateUtils.isSameDay(date, now.subtract(const Duration(days: 1)))
+        ? '昨天 · '
+        : '';
+    return '$prefix${date.year}年${date.month}月${date.day}日';
   }
 
   Future<void> _showManualLogDialog(BuildContext context) async {
@@ -219,27 +266,5 @@ class LogsScreen extends StatelessWidget {
       ),
     );
     if (shouldDelete == true) controller.deleteLog(log.id);
-  }
-}
-
-class _EmptyLogs extends StatelessWidget {
-  const _EmptyLogs();
-
-  @override
-  Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 80),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.receipt_long_outlined, size: 52, color: color),
-          const SizedBox(height: 12),
-          const Text('暂无时间记录'),
-          const SizedBox(height: 4),
-          Text('完成一次计时，或手动补记', style: TextStyle(color: color)),
-        ],
-      ),
-    );
   }
 }
