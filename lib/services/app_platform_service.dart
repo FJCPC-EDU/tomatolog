@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../ui/ui_helpers.dart';
+import 'white_noise.dart';
 
 class AppPlatformService {
   static const _channel = MethodChannel('tomatolog/platform');
@@ -96,6 +97,21 @@ class AppPlatformService {
       await _invoke<bool>('requestPinTodayPlanWidget') ?? false;
 
   Future<void> showToast(String message) => _invoke<void>('showToast', message);
+
+  /// Loops a synthesized white-noise buffer natively while the timer runs.
+  Future<void> startWhiteNoise({double volume = 0.45}) async {
+    await _invoke<void>('startWhiteNoise', {
+      'bytes': whiteNoiseWav(),
+      'volume': volume,
+    });
+  }
+
+  Future<void> stopWhiteNoise() => _invoke<void>('stopWhiteNoise');
+
+  Future<void> showGoalReminder({
+    required String title,
+    required String body,
+  }) => _invoke<void>('showGoalReminder', {'title': title, 'body': body});
 
   Future<int?> getSystemAccentColor() => _invoke<int>('getSystemAccentColor');
 
@@ -188,14 +204,17 @@ class AppPlatformService {
   Future<String?> saveBackgroundImage(Uint8List bytes) =>
       _invoke<String>('saveBackgroundImage', bytes);
 
+  /// Opens the system save dialog for [bytes]. Used for backup JSON and CSV.
   Future<bool> exportBackupFile({
     required String fileName,
     required Uint8List bytes,
+    String mimeType = 'application/json',
   }) async {
     try {
       return await _channel.invokeMethod<bool>('exportBackupFile', {
             'fileName': fileName,
             'bytes': bytes,
+            'mimeType': mimeType,
           }) ??
           false;
     } on MissingPluginException {

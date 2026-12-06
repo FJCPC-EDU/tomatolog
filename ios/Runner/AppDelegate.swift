@@ -1,6 +1,7 @@
 import Flutter
 import UIKit
 import UserNotifications
+import AVFoundation
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -10,6 +11,9 @@ import UserNotifications
   private var scheduleGeneration = 0
   private let timerStateKey = "native_timer_state"
   private let timerActionsKey = "native_timer_actions"
+  private var exportHandler: ((Bool) -> Void)?
+  private var exportTempURL: URL?
+  private var whiteNoisePlayer: AVAudioPlayer?
   private var nowMillis: Int { Int(Date().timeIntervalSince1970 * 1000) }
 
   override func application(
@@ -53,6 +57,27 @@ import UserNotifications
         identifier: "\(notificationPrefix)test",
         title: "番茄日志",
         body: "通知、声音与震动已开启",
+        delay: nil
+      )
+      result(nil)
+    case "startWhiteNoise":
+      guard let arguments = call.arguments as? [String: Any],
+        let data = arguments["bytes"] as? FlutterStandardTypedData
+      else {
+        result(FlutterError(code: "invalid_audio", message: "白噪音数据无效", details: nil))
+        return
+      }
+      let volume = Float((arguments["volume"] as? NSNumber)?.doubleValue ?? 0.45)
+      startWhiteNoise(data.data, volume: volume, result: result)
+    case "stopWhiteNoise":
+      stopWhiteNoise()
+      result(nil)
+    case "showGoalReminder":
+      let arguments = call.arguments as? [String: Any]
+      addNotification(
+        identifier: "\(notificationPrefix)goal",
+        title: (arguments?["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "番茄日志",
+        body: arguments?["body"] as? String ?? "",
         delay: nil
       )
       result(nil)
@@ -102,9 +127,56 @@ import UserNotifications
       result(nil)
     case "markBatteryOptimizationGuideShown", "requestBatteryOptimizationExemption":
       result(nil)
+    case "exportBackupFile":
+      guard let arguments = call.arguments as? [String: Any],
+        let fileName = arguments["fileName"] as? String, !fileName.isEmpty,
+        let typed = arguments["bytes"] as? FlutterStandardTypedData
+      else {
+        result(FlutterError(code: "invalid_backup", message: "备份文件无效", details: nil))
+        return
+      }
+      exportFile(fileName: fileName, data: typed.data, result: result)
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+
+  private func exportFile(
+    fileName: String,
+    data: Data,
+    result: @escaping FlutterResult
+  ) {
+    if exportHandler != nil {
+      result(FlutterError(code: "picker_busy", message: "文件保存器已打开", details: nil))
+      return
+    }
+    guard let presenter = activeWindow()?.rootViewController else {
+      result(false)
+      return
+    }
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+    do {
+      try data.write(to: url, options: .atomic)
+    } catch {
+      result(
+        FlutterError(code: "export_failed", message: error.localizedDescription, details: nil))
+      return
+    }
+    exportTempURL = url
+    exportHandler = result
+    let picker = UIDocumentPickerViewController(url: url, in: .exportToService)
+    picker.delegate = self
+    presenter.present(picker, animated: true)
+  }
+
+  private func finishExport(_ succeeded: Bool) {
+    guard let handler = exportHandler else { return }
+    exportHandler = nil
+    if let url = exportTempURL {
+      try? FileManager.default.removeItem(at: url)
+    }
+    exportTempURL = nil
+    handler(succeeded)
   }
 
   private func requestNotificationPermission(_ result: @escaping FlutterResult) {
@@ -417,6 +489,42 @@ import UserNotifications
       : String(format: "%02d:%02d", seconds / 60, seconds % 60)
   }
 
+  private func startWhiteNoise(
+    _ data: Data, volume: Float, result: @escaping FlutterResult
+  ) {
+    let clamped = max(0, min(1, volume))
+    if let player = whiteNoisePlayer, player.isPlaying {
+      player.volume = clamped
+      result(nil)
+      return
+    }
+    stopWhiteNoise()
+    do {
+      let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("tomatolog-white-noise.wav")
+      try data.write(to: url, options: .atomic)
+      let session = AVAudioSession.sharedInstance()
+      // Ambient keeps other audio playing and respects the silent switch.
+      try session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+      try session.setActive(true)
+      let player = try AVAudioPlayer(contentsOf: url)
+      player.numberOfLoops = -1
+      player.volume = clamped
+      player.play()
+      whiteNoisePlayer = player
+      result(nil)
+    } catch {
+      result(
+        FlutterError(
+          code: "white_noise_failed", message: error.localizedDescription, details: nil))
+    }
+  }
+
+  private func stopWhiteNoise() {
+    whiteNoisePlayer?.stop()
+    whiteNoisePlayer = nil
+  }
+
   private func addNotification(
     identifier: String, title: String, body: String, delay: TimeInterval?, announce: Bool = true,
     paused: Bool = false, timer: [String: Any]? = nil
@@ -515,5 +623,18 @@ import UserNotifications
       }
       completionHandler()
     }
+  }
+}
+
+extension AppDelegate: UIDocumentPickerDelegate {
+  func documentPicker(
+    _ controller: UIDocumentPickerViewController,
+    didPickDocumentsAt urls: [URL]
+  ) {
+    finishExport(!urls.isEmpty)
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    finishExport(false)
   }
 }

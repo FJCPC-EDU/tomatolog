@@ -90,18 +90,21 @@ class AppController extends ChangeNotifier {
   static const maxGroupCount = 10;
   static const maxIntervalMinutes = 60;
   static const defaultAccentColorValue = 0xFFE05446;
+  static const maxTrashSize = 100;
 
   final AppStorage _storage;
   final AppPlatformService? _platform;
   final WebDavSyncManager? webDav;
   final List<FocusCategory> _categories = [];
   final List<TimeLog> _logs = [];
+  final List<TimeLog> _trash = [];
   final List<DailyPlan> _plans = [];
   final List<TimerPreset> _timerPresets = [];
   late final List<FocusCategory> _categoriesView = UnmodifiableListView(
     _categories,
   );
   late final List<TimeLog> _logsView = UnmodifiableListView(_logs);
+  late final List<TimeLog> _trashView = UnmodifiableListView(_trash);
   late final List<DailyPlan> _plansView = UnmodifiableListView(_plans);
   late final List<TimerPreset> _timerPresetsView = UnmodifiableListView(
     _timerPresets,
@@ -140,6 +143,11 @@ class AppController extends ChangeNotifier {
   int? _systemAccentColorValue;
   String? _backgroundImagePath;
   bool _floatingTimerEnabled = false;
+  bool _whiteNoiseEnabled = false;
+  int _dailyGoalMinutes = 120;
+  int _weeklyGoalMinutes = 600;
+  bool _goalReminderEnabled = false;
+  String? _lastGoalReminderWeek;
   bool _appInForeground = true;
   bool _disposed = false;
   bool _loaded = false;
@@ -191,6 +199,146 @@ class AppController extends ChangeNotifier {
 
   bool get floatingTimerEnabled => _floatingTimerEnabled;
 
+  bool get whiteNoiseEnabled => _whiteNoiseEnabled;
+
+  int get dailyGoalMinutes => _dailyGoalMinutes;
+
+  int get weeklyGoalMinutes => _weeklyGoalMinutes;
+
+  bool get goalReminderEnabled => _goalReminderEnabled;
+
+  List<TimeLog> get trashedLogs => _trashView;
+
+  Future<void> setWhiteNoiseEnabled(bool enabled) async {
+    if (_whiteNoiseEnabled == enabled) return;
+    _whiteNoiseEnabled = enabled;
+    notifyListeners();
+    _schedulePersist();
+    await _syncWhiteNoise();
+  }
+
+  void setDailyGoalMinutes(int minutes) {
+    final next = minutes.clamp(5, maxMinutes).toInt();
+    if (_dailyGoalMinutes == next) return;
+    _dailyGoalMinutes = next;
+    notifyListeners();
+    _schedulePersist();
+  }
+
+  void setWeeklyGoalMinutes(int minutes) {
+    final next = minutes.clamp(5, maxMinutes * 7).toInt();
+    if (_weeklyGoalMinutes == next) return;
+    _weeklyGoalMinutes = next;
+    notifyListeners();
+    _schedulePersist();
+  }
+
+  Future<void> setGoalReminderEnabled(bool enabled) async {
+    if (_goalReminderEnabled == enabled) return;
+    _goalReminderEnabled = enabled;
+    notifyListeners();
+    _schedulePersist();
+    if (enabled) await checkGoalReminder(force: true);
+  }
+
+  /// Focus seconds logged on [day] (takes a local date).
+  int focusSecondsOn(DateTime day) {
+    final key = DailyPlan.dayKey(day.toLocal());
+    var total = 0;
+    for (final log in _logs) {
+      if (log.kind != LogKind.focus) continue;
+      if (DailyPlan.dayKey(log.startedAt.toLocal()) != key) continue;
+      total += log.actualSeconds;
+    }
+    return total;
+  }
+
+  int get todayFocusSeconds => focusSecondsOn(DateTime.now());
+
+  /// Focus seconds inside the Monday-based week that contains [anchor].
+  int focusSecondsInWeek(DateTime anchor) {
+    final local = anchor.toLocal();
+    final start = DateTime(
+      local.year,
+      local.month,
+      local.day,
+    ).subtract(Duration(days: local.weekday - 1));
+    final end = start.add(const Duration(days: 7));
+    var total = 0;
+    for (final log in _logs) {
+      if (log.kind != LogKind.focus) continue;
+      final at = log.startedAt.toLocal();
+      if (at.isBefore(start) || !at.isBefore(end)) continue;
+      total += log.actualSeconds;
+    }
+    return total;
+  }
+
+  int get weekFocusSeconds => focusSecondsInWeek(DateTime.now());
+
+  int get lastWeekFocusSeconds =>
+      focusSecondsInWeek(DateTime.now().subtract(const Duration(days: 7)));
+
+  double get dailyGoalProgress =>
+      _goalRatio(todayFocusSeconds, _dailyGoalMinutes);
+
+  double get weeklyGoalProgress =>
+      _goalRatio(weekFocusSeconds, _weeklyGoalMinutes);
+
+  static double _goalRatio(int seconds, int goalMinutes) {
+    final goal = goalMinutes * 60;
+    if (goal <= 0) return 0;
+    return (seconds / goal).clamp(0.0, 1.0).toDouble();
+  }
+
+  /// Consecutive days ending today (or yesterday when today is still empty).
+  int get currentStreakDays {
+    var day = DateTime.now();
+    if (focusSecondsOn(day) == 0) day = day.subtract(const Duration(days: 1));
+    var streak = 0;
+    while (focusSecondsOn(day) > 0) {
+      streak += 1;
+      day = day.subtract(const Duration(days: 1));
+      if (streak > 4000) break;
+    }
+    return streak;
+  }
+
+  /// Notifies at most once per week about the weekly goal.
+  Future<void> checkGoalReminder({bool force = false}) async {
+    final platform = _platform;
+    if (platform == null || !_loaded || !_goalReminderEnabled) return;
+    final now = DateTime.now();
+    final weekStart = now.subtract(Duration(days: now.weekday - 1));
+    final key = DailyPlan.dayKey(weekStart);
+    if (!force && _lastGoalReminderWeek == key) return;
+    final goal = _weeklyGoalMinutes * 60;
+    if (goal <= 0) return;
+    final seconds = weekFocusSeconds;
+    final reached = seconds >= goal;
+    if (!reached && now.weekday != DateTime.sunday) return;
+    _lastGoalReminderWeek = key;
+    _schedulePersist();
+    final percent = (seconds * 100 / goal).round();
+    final body = reached
+        ? '本周已专注 ${_durationLabel(seconds)}，达成目标的 $percent%。'
+        : '本周专注 ${_durationLabel(seconds)}，达成 $percent%，还差 '
+              '${_durationLabel(goal - seconds)}，今天是本周最后一天。';
+    await platform.showGoalReminder(
+      title: reached ? '周目标已达成' : '周目标冲刺',
+      body: body,
+    );
+    notifyListeners();
+  }
+
+  static String _durationLabel(int seconds) {
+    final minutes = (seconds / 60).round();
+    if (minutes < 60) return '$minutes 分钟';
+    final hours = minutes ~/ 60;
+    final rest = minutes % 60;
+    return rest == 0 ? '$hours 小时' : '$hours 小时 $rest 分钟';
+  }
+
   Future<void> setKeepScreenOn(bool enabled) async {
     await _platform?.setKeepScreenOn(enabled);
   }
@@ -210,6 +358,20 @@ class AppController extends ChangeNotifier {
   List<TimerPreset> get timerPresets => _timerPresetsView;
 
   FocusCategory? get selectedCategory => categoryById(selectedCategoryId ?? '');
+
+  /// Categories used most recently, newest first, at most [limit] of them.
+  List<FocusCategory> recentCategories([int limit = 3]) {
+    final seen = <String>{};
+    final result = <FocusCategory>[];
+    for (final log in _logs) {
+      if (result.length >= limit) break;
+      if (!seen.add(log.categoryId)) continue;
+      final category = categoryById(log.categoryId);
+      if (category == null || category.isArchived) continue;
+      result.add(category);
+    }
+    return result;
+  }
 
   int get currentPhaseSeconds => countUp
       ? 0
@@ -268,6 +430,8 @@ class AppController extends ChangeNotifier {
     _updateRemaining();
     _startTicker();
     _showTimerNotification();
+    unawaited(_syncWhiteNoise());
+    unawaited(checkGoalReminder());
     if (_syncPlanCompletions(DateTime.now())) await _persist();
     await refreshSystemAccentColor();
     unawaited(_updateTodayPlanWidget());
@@ -279,6 +443,7 @@ class AppController extends ChangeNotifier {
     _activeTimerPresetIndex = null;
     _categories.clear();
     _logs.clear();
+    _trash.clear();
     _plans.clear();
     final categoryData = (data['categories'] as List<Object?>?) ?? [];
     _categories.addAll(
@@ -319,6 +484,12 @@ class AppController extends ChangeNotifier {
     _useSystemAccentColor = data['useSystemAccentColor'] == true;
     _backgroundImagePath = data['backgroundImagePath'] as String?;
     _floatingTimerEnabled = data['floatingTimerEnabled'] == true;
+    _whiteNoiseEnabled = data['whiteNoiseEnabled'] == true;
+    _dailyGoalMinutes = _validGoalMinutes(data['dailyGoalMinutes'], 120);
+    _weeklyGoalMinutes = _validGoalMinutes(data['weeklyGoalMinutes'], 600);
+    _goalReminderEnabled = data['goalReminderEnabled'] == true;
+    _lastGoalReminderWeek = data['lastGoalReminderWeek'] as String?;
+    _parseTrash(data['trash']);
     _cycleCount = _validCycleCount(data['cycleCount']);
     _groupCount = _validGroupCount(data['groupCount']);
     _intervalMinutes = cycleCount == 1
@@ -573,6 +744,26 @@ class AppController extends ChangeNotifier {
     );
   }
 
+  /// Planned minutes of the newest focus log in [categoryId], if any.
+  int lastPlannedMinutesFor(String categoryId) {
+    for (final log in _logs) {
+      if (log.categoryId != categoryId || log.kind != LogKind.focus) continue;
+      final minutes = (log.plannedSeconds / 60).round();
+      if (minutes >= 1 && minutes <= maxMinutes) return minutes;
+    }
+    return _plannedMinutes;
+  }
+
+  /// Long-press shortcut: pick [categoryId], reuse its last duration, start.
+  void startCategoryTimer(String categoryId) {
+    if (phase != TimerPhase.idle) return;
+    final category = categoryById(categoryId);
+    if (category == null || category.isArchived) return;
+    selectCategory(categoryId);
+    setPlannedMinutes(lastPlannedMinutesFor(categoryId));
+    startTimer();
+  }
+
   void startTimer() {
     if (phase != TimerPhase.idle || selectedCategory == null) return;
     _currentCycle = 1;
@@ -581,6 +772,7 @@ class AppController extends ChangeNotifier {
     _timerSessionId = _newId();
     _lastNativeActionId = 0;
     _beginTimerPhase(TimerPhase.running, DateTime.now());
+    unawaited(_syncWhiteNoise());
     notifyListeners();
     _schedulePersist();
   }
@@ -595,6 +787,7 @@ class AppController extends ChangeNotifier {
     _setTimerPaused(!isPaused, DateTime.now());
     _startTicker();
     _showTimerNotification();
+    unawaited(_syncWhiteNoise());
     notifyListeners();
     _schedulePersist();
   }
@@ -898,9 +1091,38 @@ class AppController extends ChangeNotifier {
   void deleteLog(String id) {
     final index = _logs.indexWhere((log) => log.id == id);
     if (index == -1) return;
-    final date = _logs[index].startedAt;
-    _logs.removeAt(index);
-    _syncPlanCompletions(date);
+    final log = _logs.removeAt(index);
+    _trash.insert(0, log);
+    if (_trash.length > maxTrashSize) {
+      _trash.removeRange(maxTrashSize, _trash.length);
+    }
+    _syncPlanCompletions(log.startedAt);
+    notifyListeners();
+    _schedulePersist();
+  }
+
+  void restoreLog(String id) {
+    final index = _trash.indexWhere((log) => log.id == id);
+    if (index == -1) return;
+    final log = _trash.removeAt(index);
+    if (_logs.any((existing) => existing.id == log.id)) return;
+    _insertLog(log);
+    _syncPlanCompletions(log.startedAt);
+    notifyListeners();
+    _schedulePersist();
+  }
+
+  void purgeTrashedLog(String id) {
+    final previousLength = _trash.length;
+    _trash.removeWhere((log) => log.id == id);
+    if (_trash.length == previousLength) return;
+    notifyListeners();
+    _schedulePersist();
+  }
+
+  void clearTrash() {
+    if (_trash.isEmpty) return;
+    _trash.clear();
     notifyListeners();
     _schedulePersist();
   }
@@ -1105,6 +1327,7 @@ class AppController extends ChangeNotifier {
     _appInForeground = foreground;
     if (foreground) {
       unawaited(_platform?.hideFloatingTimer());
+      unawaited(checkGoalReminder());
     } else {
       _ticker?.cancel();
       _updateRemaining();
@@ -1234,6 +1457,7 @@ class AppController extends ChangeNotifier {
     _pausedDuration = Duration.zero;
     _currentCycle = 1;
     _currentGroup = 1;
+    unawaited(_syncWhiteNoise());
   }
 
   void _restoreTimer(Map<String, Object?>? timerData) {
@@ -1429,6 +1653,7 @@ class AppController extends ChangeNotifier {
   Map<String, Object?> _dataSnapshot() => {
     'categories': _categories.map((item) => item.toJson()).toList(),
     'logs': _logs.map((item) => item.toJson()).toList(),
+    'trash': _trash.map((item) => item.toJson()).toList(),
     'plans': _plans.map((item) => item.toJson()).toList(),
     'selectedCategoryId': selectedCategoryId,
     'plannedMinutes': plannedMinutes,
@@ -1438,6 +1663,11 @@ class AppController extends ChangeNotifier {
     'useSystemAccentColor': useSystemAccentColor,
     'backgroundImagePath': backgroundImagePath,
     'floatingTimerEnabled': floatingTimerEnabled,
+    'whiteNoiseEnabled': whiteNoiseEnabled,
+    'dailyGoalMinutes': dailyGoalMinutes,
+    'weeklyGoalMinutes': weeklyGoalMinutes,
+    'goalReminderEnabled': goalReminderEnabled,
+    'lastGoalReminderWeek': _lastGoalReminderWeek,
     'cycleCount': cycleCount,
     'groupCount': groupCount,
     'intervalMinutes': intervalMinutes,
@@ -1461,6 +1691,22 @@ class AppController extends ChangeNotifier {
   Future<void> _persist() async {
     await _storage.write(_dataSnapshot());
     unawaited(_updateTodayPlanWidget());
+  }
+
+  Future<void> _syncWhiteNoise() async {
+    final platform = _platform;
+    if (platform == null) return;
+    final shouldPlay =
+        _whiteNoiseEnabled && phase != TimerPhase.idle && _pausedAt == null;
+    try {
+      if (shouldPlay) {
+        await platform.startWhiteNoise();
+      } else {
+        await platform.stopWhiteNoise();
+      }
+    } on Object catch (error) {
+      debugPrint('White noise control failed: $error');
+    }
   }
 
   Future<void> _updateTodayPlanWidget() async {
@@ -1634,6 +1880,31 @@ class AppController extends ChangeNotifier {
 
   static int _validPlannedMinutes(Object? value) {
     return value is int && value > 0 && value <= maxMinutes ? value : 25;
+  }
+
+  static int _validGoalMinutes(Object? value, int fallback) {
+    return value is int && value > 0 && value <= maxMinutes * 7
+        ? value
+        : fallback;
+  }
+
+  void _parseTrash(Object? value) {
+    if (value is! List) return;
+    for (final item in value) {
+      if (item is! Map) continue;
+      try {
+        final log = TimeLog.fromJson(item.cast<String, Object?>());
+        if (_logs.any((existing) => existing.id == log.id)) continue;
+        _trash.add(log);
+      } on Object catch (error) {
+        debugPrint('Skipped invalid trashed log: $error');
+      }
+      if (_trash.length >= maxTrashSize) break;
+    }
+    _trash.sort((a, b) => b.startedAt.compareTo(a.startedAt));
+    // Anything trashed over a month ago is not coming back.
+    final cutoff = DateTime.now().toUtc().subtract(const Duration(days: 30));
+    _trash.removeWhere((log) => log.startedAt.isBefore(cutoff));
   }
 
   static List<TimerPreset> _parseTimerPresets(Object? value) {
@@ -1810,6 +2081,7 @@ class AppController extends ChangeNotifier {
     _ticker?.cancel();
     _midnightRefresh?.cancel();
     _timerTicks.dispose();
+    unawaited(_platform?.stopWhiteNoise() ?? Future<void>.value());
     webDav?.dispose();
     super.dispose();
   }

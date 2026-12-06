@@ -20,6 +20,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.security.MessageDigest
+import android.media.MediaPlayer
 
 class MainActivity : FlutterActivity() {
     private val permissionRequest = 26
@@ -35,6 +36,7 @@ class MainActivity : FlutterActivity() {
     private var notificationActionsReady = false
     private var widgetActionsReady = false
     private var timerActionsListener: (() -> Unit)? = null
+    private var whiteNoisePlayer: MediaPlayer? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -153,14 +155,40 @@ class MainActivity : FlutterActivity() {
                     TimerNotificationService.showCompletionTest(this)
                     result.success(null)
                 }
+                "startWhiteNoise" -> {
+                    val bytes = call.argument<ByteArray>("bytes")
+                    val volume = (call.argument<Number>("volume")?.toFloat() ?: 0.45f)
+                    if (bytes == null) {
+                        result.error("invalid_audio", "白噪音数据无效", null)
+                    } else {
+                        runCatching { startWhiteNoise(bytes, volume) }
+                            .onSuccess { result.success(null) }
+                            .onFailure { result.error("white_noise_failed", it.message, null) }
+                    }
+                }
+                "stopWhiteNoise" -> {
+                    runCatching { stopWhiteNoise() }
+                    result.success(null)
+                }
+                "showGoalReminder" -> {
+                    runCatching {
+                        TimerNotificationService.showReminder(
+                            this,
+                            call.argument<String>("title").orEmpty().ifBlank { "番茄日志" },
+                            call.argument<String>("body").orEmpty(),
+                        )
+                    }.onSuccess { result.success(null) }
+                        .onFailure { result.error("reminder_failed", it.message, null) }
+                }
                 "pickBackgroundImage" -> pickBackgroundImage(result)
                 "exportBackupFile" -> {
                     val fileName = call.argument<String>("fileName")
                     val bytes = call.argument<ByteArray>("bytes")
+                    val mimeType = call.argument<String>("mimeType")
                     if (fileName.isNullOrBlank() || bytes == null) {
                         result.error("invalid_backup", "备份文件无效", null)
                     } else {
-                        exportBackupFile(fileName, bytes, result)
+                        exportBackupFile(fileName, bytes, mimeType, result)
                     }
                 }
                 "saveBackgroundImage" -> {
@@ -280,8 +308,40 @@ class MainActivity : FlutterActivity() {
         FloatingTimerService.hide(this)
     }
 
-    private fun consumeNotificationAction(): String? {
-        val method = when (intent?.action) {
+    override fun onDestroy() {
+        stopWhiteNoise()
+        super.onDestroy()
+    }
+
+    private fun startWhiteNoise(bytes: ByteArray, volume: Float) {
+        val file = File(cacheDir, "white_noise.wav")
+        if (!file.exists() || file.length() != bytes.size.toLong()) {
+            file.writeBytes(bytes)
+        }
+        whiteNoisePlayer?.let { player ->
+            runCatching { player.setVolume(volume, volume) }
+            if (player.isPlaying) return
+            runCatching { player.start() }
+            return
+        }
+        whiteNoisePlayer = MediaPlayer().apply {
+            setDataSource(file.absolutePath)
+            isLooping = true
+            setVolume(volume.coerceIn(0f, 1f), volume.coerceIn(0f, 1f))
+            prepare()
+            start()
+        }
+    }
+
+    private fun stopWhiteNoise() {
+        whiteNoisePlayer?.let { player ->
+            runCatching { if (player.isPlaying) player.stop() }
+            runCatching { player.release() }
+        }
+        whiteNoisePlayer = null
+    }
+
+    private fun consumeNotificationAction(): String? {        val method = when (intent?.action) {
             stopTimerAction -> "stopTimer"
             TimerNotificationService.pauseTimerAction -> "toggleTimerPause"
             TimerNotificationService.openTimerAction -> "openTimer"
@@ -428,6 +488,7 @@ class MainActivity : FlutterActivity() {
     private fun exportBackupFile(
         fileName: String,
         bytes: ByteArray,
+        mimeType: String?,
         result: MethodChannel.Result,
     ) {
         if (backupExportResult != null) {
@@ -439,7 +500,7 @@ class MainActivity : FlutterActivity() {
         startActivityForResult(
             Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
-                type = "application/json"
+                type = mimeType ?: "application/json"
                 putExtra(Intent.EXTRA_TITLE, fileName)
             },
             backupExportRequest,

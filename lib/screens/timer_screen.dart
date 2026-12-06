@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../controllers/app_controller.dart';
+import '../models/focus_category.dart';
 import '../ui/ui_helpers.dart';
 
 class TimerScreen extends StatelessWidget {
@@ -824,53 +825,116 @@ class _CategoryPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final selected = controller.selectedCategory;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: selected?.id,
-          isExpanded: true,
-          borderRadius: BorderRadius.circular(18),
-          icon: const Icon(Icons.expand_more_rounded),
-          onChanged: controller.phase == TimerPhase.idle
-              ? (value) {
-                  if (value != null) controller.selectCategory(value);
-                }
-              : null,
-          items: controller.activeCategories.map((category) {
-            final depth = controller.categoryDepth(category);
-            return DropdownMenuItem(
-              value: category.id,
-              child: Row(
-                children: [
-                  SizedBox(width: categoryIndent(depth)),
-                  if (depth > 0) ...[
-                    Icon(
-                      Icons.subdirectory_arrow_right_rounded,
-                      size: 18,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                  CategoryAvatar(category: category, size: 38),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      category.name,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
+    final recent = controller.phase == TimerPhase.idle
+        ? controller
+              .recentCategories()
+              .where((category) => category.id != selected?.id)
+              .toList()
+        : const <FocusCategory>[];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (recent.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              children: [
+                Text(
+                  '最近',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
-                ],
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final category in recent)
+                        GestureDetector(
+                          key: ValueKey('timer-recent-${category.id}'),
+                          onLongPress: () =>
+                              controller.startCategoryTimer(category.id),
+                          child: ActionChip(
+                            label: Text(category.name),
+                            avatar: CategoryAvatar(
+                              category: category,
+                              size: 20,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            onPressed: () =>
+                                controller.selectCategory(category.id),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        Tooltip(
+          message: controller.phase == TimerPhase.idle ? '长按直接用上次的时长开始' : '',
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onLongPress: controller.phase == TimerPhase.idle && selected != null
+                ? () => controller.startCategoryTimer(selected.id)
+                : null,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: theme.colorScheme.outlineVariant),
               ),
-            );
-          }).toList(),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: selected?.id,
+                  isExpanded: true,
+                  borderRadius: BorderRadius.circular(18),
+                  icon: const Icon(Icons.expand_more_rounded),
+                  onChanged: controller.phase == TimerPhase.idle
+                      ? (value) {
+                          if (value != null) controller.selectCategory(value);
+                        }
+                      : null,
+                  items: controller.activeCategories.map((category) {
+                    final depth = controller.categoryDepth(category);
+                    return DropdownMenuItem(
+                      value: category.id,
+                      child: Row(
+                        children: [
+                          SizedBox(width: categoryIndent(depth)),
+                          if (depth > 0) ...[
+                            Icon(
+                              Icons.subdirectory_arrow_right_rounded,
+                              size: 18,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          CategoryAvatar(category: category, size: 38),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              category.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+          ),
         ),
-      ),
+      ],
     );
   }
 }

@@ -7,6 +7,7 @@ import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 
 import '../controllers/app_controller.dart';
 import '../services/webdav_sync_manager.dart';
+import '../ui/ui_helpers.dart';
 import '../widgets/webdav_settings_section.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -61,8 +62,11 @@ class _SettingsScreenState extends State<SettingsScreen>
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
         children: [
-          Text('主题', style: theme.textTheme.titleLarge),
-          const SizedBox(height: 10),
+          const _SectionHeader(
+            icon: Icons.palette_outlined,
+            title: '外观',
+            subtitle: '主题模式和强调色。',
+          ),
           SegmentedButton<AppThemePreference>(
             expandedInsets: EdgeInsets.zero,
             segments: const [
@@ -95,69 +99,172 @@ class _SettingsScreenState extends State<SettingsScreen>
               setState(() {});
             },
           ),
-          const SizedBox(height: 20),
-          Text('强调色', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 10),
-          SwitchListTile(
-            key: const Key('settings-system-accent-switch'),
-            contentPadding: EdgeInsets.zero,
-            title: const Text('使用系统主题色'),
-            value: widget.controller.useSystemAccentColor,
-            onChanged: (value) async {
-              await widget.controller.setUseSystemAccentColor(value);
-              if (mounted) setState(() {});
-            },
-          ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final (value, name) in const [
-                (AppController.defaultAccentColorValue, '番茄红'),
-                (0xFFF59E0B, '橙色'),
-                (0xFF19A974, '绿色'),
-                (0xFF138DAB, '青色'),
-                (0xFF4D7CFE, '蓝色'),
-                (0xFF8B5CF6, '紫色'),
-              ])
-                IconButton.filled(
-                  key: Key('settings-accent-$value'),
-                  tooltip: name,
-                  isSelected:
-                      !widget.controller.useSystemAccentColor &&
-                      widget.controller.accentColorValue == value,
-                  onPressed: () {
-                    widget.controller.setAccentColor(value);
-                    setState(() {});
-                  },
-                  style: IconButton.styleFrom(
-                    backgroundColor: Color(value),
-                    foregroundColor: Color(value).computeLuminance() > 0.4
-                        ? Colors.black
-                        : Colors.white,
-                    shape: const CircleBorder(),
-                  ),
-                  icon: const SizedBox.square(dimension: 20),
-                  selectedIcon: const Icon(Icons.check_rounded, size: 20),
-                ),
-            ],
-          ),
           const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              key: const Key('settings-accent-picker-button'),
-              onPressed: _pickAccentColor,
-              icon: Icon(
-                Icons.colorize_rounded,
-                color: Color(widget.controller.accentColorValue),
+          Card(
+            color: theme.colorScheme.surfaceContainerLowest,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SwitchListTile(
+                    key: const Key('settings-system-accent-switch'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('使用系统主题色'),
+                    value: widget.controller.useSystemAccentColor,
+                    onChanged: (value) async {
+                      await widget.controller.setUseSystemAccentColor(value);
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4, bottom: 10),
+                    child: Text(
+                      '强调色',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final (value, name) in const [
+                        (AppController.defaultAccentColorValue, '番茄红'),
+                        (0xFFF59E0B, '橙色'),
+                        (0xFF19A974, '绿色'),
+                        (0xFF138DAB, '青色'),
+                        (0xFF4D7CFE, '蓝色'),
+                        (0xFF8B5CF6, '紫色'),
+                      ])
+                        IconButton.filled(
+                          key: Key('settings-accent-$value'),
+                          tooltip: name,
+                          isSelected:
+                              !widget.controller.useSystemAccentColor &&
+                              widget.controller.accentColorValue == value,
+                          onPressed: () {
+                            widget.controller.setAccentColor(value);
+                            setState(() {});
+                          },
+                          style: IconButton.styleFrom(
+                            backgroundColor: Color(value),
+                            foregroundColor:
+                                Color(value).computeLuminance() > 0.4
+                                ? Colors.black
+                                : Colors.white,
+                            shape: const CircleBorder(),
+                          ),
+                          icon: const SizedBox.square(dimension: 20),
+                          selectedIcon: const Icon(
+                            Icons.check_rounded,
+                            size: 20,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    key: const Key('settings-accent-picker-button'),
+                    onPressed: _pickAccentColor,
+                    icon: Icon(
+                      Icons.colorize_rounded,
+                      color: Color(widget.controller.accentColorValue),
+                    ),
+                    label: const Text('自选颜色'),
+                  ),
+                ],
               ),
-              label: const Text('自选颜色'),
             ),
           ),
-          const SizedBox(height: 28),
-          Text('自定义背景', style: theme.textTheme.titleLarge),
-          const SizedBox(height: 10),
+          const _SectionHeader(
+            icon: Icons.timelapse_rounded,
+            title: '专注',
+            subtitle: '定一个可达的目标，专注时放点白噪音。',
+          ),
+          Card(
+            color: theme.colorScheme.surfaceContainerLowest,
+            child: Column(
+              children: [
+                SwitchListTile(
+                  key: const Key('settings-white-noise'),
+                  title: const Text('专注时播放白噪音'),
+                  subtitle: const Text('只有计时运行时才响，省电。'),
+                  value: widget.controller.whiteNoiseEnabled,
+                  onChanged: widget.controller.setWhiteNoiseEnabled,
+                ),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: Row(
+                    children: [
+                      const Expanded(child: Text('每日目标')),
+                      Text(
+                        '${widget.controller.dailyGoalMinutes} 分钟',
+                        style: TextStyle(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Slider(
+                  key: const Key('settings-daily-goal'),
+                  min: 15,
+                  max: 480,
+                  divisions: 31,
+                  value: widget.controller.dailyGoalMinutes
+                      .clamp(15, 480)
+                      .toDouble(),
+                  label: '${widget.controller.dailyGoalMinutes} 分钟',
+                  onChanged: (value) =>
+                      widget.controller.setDailyGoalMinutes(value.round()),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                  child: Row(
+                    children: [
+                      const Expanded(child: Text('每周目标')),
+                      Text(
+                        formatMinutes(widget.controller.weeklyGoalMinutes * 60),
+                        style: TextStyle(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Slider(
+                  key: const Key('settings-weekly-goal'),
+                  min: 60,
+                  max: 3360,
+                  divisions: 55,
+                  value: widget.controller.weeklyGoalMinutes
+                      .clamp(60, 3360)
+                      .toDouble(),
+                  label: formatMinutes(
+                    widget.controller.weeklyGoalMinutes * 60,
+                  ),
+                  onChanged: (value) =>
+                      widget.controller.setWeeklyGoalMinutes(value.round()),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  key: const Key('settings-goal-reminder'),
+                  title: const Text('周目标达成提醒'),
+                  subtitle: const Text('每周最多提醒一次，达成或到周日才推送。'),
+                  value: widget.controller.goalReminderEnabled,
+                  onChanged: widget.controller.setGoalReminderEnabled,
+                ),
+              ],
+            ),
+          ),
+          const _SectionHeader(
+            icon: Icons.wallpaper_outlined,
+            title: '背景',
+            subtitle: '选一张图片作为整个 App 的底图。',
+          ),
           if (backgroundPath != null)
             ClipRRect(
               borderRadius: BorderRadius.circular(20),
@@ -196,9 +303,11 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
           if (defaultTargetPlatform == TargetPlatform.android ||
               defaultTargetPlatform == TargetPlatform.iOS) ...[
-            const SizedBox(height: 28),
-            Text('通知', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 10),
+            const _SectionHeader(
+              icon: Icons.notifications_active_outlined,
+              title: '通知',
+              subtitle: '授权后计时结束才能可靠地叫醒你。',
+            ),
             Card(
               color: theme.colorScheme.surfaceContainerLowest,
               child: Column(
@@ -237,9 +346,11 @@ class _SettingsScreenState extends State<SettingsScreen>
             ),
           ],
           if (defaultTargetPlatform == TargetPlatform.android) ...[
-            const SizedBox(height: 28),
-            Text('桌面小部件', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 10),
+            const _SectionHeader(
+              icon: Icons.widgets_outlined,
+              title: '桌面小部件',
+              subtitle: '把今日计划放到桌面上，点一下就开始计时。',
+            ),
             Card(
               color: theme.colorScheme.surfaceContainerLowest,
               child: ListTile(
@@ -253,9 +364,11 @@ class _SettingsScreenState extends State<SettingsScreen>
           ],
           if (defaultTargetPlatform == TargetPlatform.android ||
               defaultTargetPlatform == TargetPlatform.iOS) ...[
-            const SizedBox(height: 28),
-            Text('行测图推', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 10),
+            const _SectionHeader(
+              icon: Icons.qr_code_2_rounded,
+              title: '行测图推',
+              subtitle: '微信扫一扫，打开另一个小工具。',
+            ),
             Card(
               color: theme.colorScheme.surfaceContainerLowest,
               child: Padding(
@@ -272,17 +385,18 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                     ),
                     const SizedBox(height: 10),
-                    Text(
-                      '用微信扫一扫，打开「行测图推」',
-                      style: theme.textTheme.bodyMedium,
-                    ),
+                    Text('用微信扫一扫，打开「行测图推」', style: theme.textTheme.bodyMedium),
                   ],
                 ),
               ),
             ),
           ],
           if (widget.controller.webDav case final webDav?) ...[
-            const SizedBox(height: 28),
+            const _SectionHeader(
+              icon: Icons.cloud_sync_outlined,
+              title: '同步与备份',
+              subtitle: '把数据存到自己的 WebDAV，换机不丢。',
+            ),
             AnimatedBuilder(
               animation: webDav,
               builder: (context, _) => WebDavSettingsSection(
@@ -417,5 +531,63 @@ class _SettingsScreenState extends State<SettingsScreen>
       await webDav.syncNow(initialMode: mode);
       return true;
     }
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({
+    required this.icon,
+    required this.title,
+    this.subtitle,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 26, 2, 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: theme.colorScheme.primary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(icon, size: 18, color: theme.colorScheme.primary),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (subtitle != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      subtitle!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

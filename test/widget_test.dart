@@ -424,9 +424,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.plannedMinutes, 90);
     expect(
-      tester.widget<CircularProgressIndicator>(find.byType(
-        CircularProgressIndicator,
-      )).value,
+      tester
+          .widget<CircularProgressIndicator>(
+            find.byType(CircularProgressIndicator),
+          )
+          .value,
       closeTo(1, 0.001),
     );
     await tester.tap(find.byKey(const Key('timer-clock')));

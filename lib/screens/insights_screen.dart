@@ -169,6 +169,10 @@ class _InsightsScreenState extends State<InsightsScreen> {
           ),
         ),
         const SizedBox(height: 20),
+        _WeekCompare(controller: widget.controller),
+        const SizedBox(height: 20),
+        _FocusHeatmap(logs: widget.controller.logs),
+        const SizedBox(height: 20),
         Text('分类统计', style: theme.textTheme.titleLarge),
         const SizedBox(height: 10),
         if (categorySeconds.isEmpty)
@@ -520,6 +524,283 @@ List<({String categoryId, int seconds})> _sortedCategorySeconds(
 }
 
 String _chineseDate(DateTime date) => '${date.year}年${date.month}月${date.day}日';
+
+class _WeekCompare extends StatelessWidget {
+  const _WeekCompare({required this.controller});
+
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final thisWeek = controller.weekFocusSeconds;
+    final lastWeek = controller.lastWeekFocusSeconds;
+    final peak = math.max(thisWeek, lastWeek);
+    final ratio = lastWeek == 0 ? null : (thisWeek - lastWeek) / lastWeek;
+    final deltaLabel = ratio == null
+        ? (thisWeek == 0 ? '—' : '新增')
+        : '${ratio >= 0 ? '+' : '−'}${(ratio.abs() * 100).round()}%';
+    final deltaColor = ratio == null
+        ? theme.colorScheme.onSurfaceVariant
+        : (ratio >= 0 ? theme.colorScheme.primary : theme.colorScheme.error);
+    final goal = controller.weeklyGoalMinutes * 60;
+
+    return Card(
+      key: const Key('insights-week-compare'),
+      color: theme.colorScheme.surfaceContainerLowest,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text('本周 vs 上周', style: theme.textTheme.titleMedium),
+                ),
+                Text(
+                  deltaLabel,
+                  key: const Key('insights-week-delta'),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: deltaColor,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            _WeekBar(
+              label: '本周',
+              seconds: thisWeek,
+              peak: peak,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(height: 10),
+            _WeekBar(
+              label: '上周',
+              seconds: lastWeek,
+              peak: peak,
+              color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Icon(
+                  Icons.local_fire_department_rounded,
+                  size: 16,
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '连续专注 ${controller.currentStreakDays} 天',
+                  key: const Key('insights-streak'),
+                  style: theme.textTheme.bodySmall,
+                ),
+                const Spacer(),
+                Text(
+                  '周目标 ${(controller.weeklyGoalProgress * 100).round()}%',
+                  key: const Key('insights-week-goal'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+            if (goal > 0) ...[
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: controller.weeklyGoalProgress.clamp(0.0, 1.0),
+                  minHeight: 6,
+                  backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WeekBar extends StatelessWidget {
+  const _WeekBar({
+    required this.label,
+    required this.seconds,
+    required this.peak,
+    required this.color,
+  });
+
+  final String label;
+  final int seconds;
+  final int peak;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final fraction = peak == 0 ? 0.0 : (seconds / peak).clamp(0.0, 1.0);
+    return Row(
+      children: [
+        SizedBox(
+          width: 32,
+          child: Text(label, style: theme.textTheme.bodySmall),
+        ),
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: Stack(
+              children: [
+                Container(
+                  height: 10,
+                  color: theme.colorScheme.surfaceContainerHighest,
+                ),
+                FractionallySizedBox(
+                  widthFactor: fraction == 0 ? 0.02 : fraction,
+                  child: Container(height: 10, color: color),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        SizedBox(
+          width: 76,
+          child: Text(
+            formatMinutes(seconds),
+            textAlign: TextAlign.right,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _FocusHeatmap extends StatelessWidget {
+  const _FocusHeatmap({required this.logs});
+
+  final List<TimeLog> logs;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final seconds = List.generate(7, (_) => List.filled(24, 0));
+    for (final log in logs) {
+      final startedAt = log.startedAt.toLocal();
+      seconds[startedAt.weekday - 1][startedAt.hour] += log.actualSeconds;
+    }
+    final peak = seconds.fold<int>(0, (max, row) => row.fold(max, math.max));
+    final total = seconds.fold<int>(
+      0,
+      (sum, row) => row.fold(sum, (a, b) => a + b),
+    );
+
+    return Card(
+      key: const Key('insights-heatmap'),
+      color: theme.colorScheme.surfaceContainerLowest,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('时段热力图', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 2),
+            Text(
+              total == 0 ? '还没有记录' : '颜色越深，那一小时专注越多',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            for (var day = 0; day < 7; day++) ...[
+              Row(
+                children: [
+                  SizedBox(
+                    width: 18,
+                    child: Text(
+                      '一二三四五六日'[day],
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  for (var hour = 0; hour < 24; hour++)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.all(1),
+                        child: Container(
+                          height: 14,
+                          decoration: BoxDecoration(
+                            color: _cellColor(theme, seconds[day][hour], peak),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              if (day == 6) const SizedBox(height: 2),
+            ],
+            Row(
+              children: [
+                const SizedBox(width: 18),
+                for (var hour = 0; hour < 24; hour++)
+                  Expanded(
+                    child: hour % 6 == 0
+                        ? Text(
+                            '$hour',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+              ],
+            ),
+            if (peak > 0) ...[
+              const SizedBox(height: 10),
+              Text(
+                _peakLabel(seconds, peak),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Color _cellColor(ThemeData theme, int value, int peak) {
+    if (value == 0 || peak == 0) {
+      return theme.colorScheme.onSurface.withValues(alpha: 0.05);
+    }
+    final ratio = value / peak;
+    return Color.lerp(
+      theme.colorScheme.primary.withValues(alpha: 0.18),
+      theme.colorScheme.primary,
+      ratio,
+    )!;
+  }
+
+  String _peakLabel(List<List<int>> seconds, int peak) {
+    for (var day = 0; day < 7; day++) {
+      for (var hour = 0; hour < 24; hour++) {
+        if (seconds[day][hour] == peak) {
+          return '最专注的时段：周${'一二三四五六日'[day]} '
+              '${twoDigits(hour)}:00–${twoDigits(hour)}:59，'
+              '共 ${formatMinutes(peak)}';
+        }
+      }
+    }
+    return '';
+  }
+}
 
 class _SummaryStat extends StatelessWidget {
   const _SummaryStat({required this.value, required this.label});

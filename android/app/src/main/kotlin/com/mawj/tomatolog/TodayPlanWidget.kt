@@ -195,6 +195,15 @@ class TodayPlanWidgetProvider : AppWidgetProvider() {
             ids.forEach { id ->
                 val views = RemoteViews(context.packageName, R.layout.today_plan_widget)
                 val appearance = appearance(context, id)
+                // Same layout adapts to every widget size users can drag it to.
+                val options = manager.getAppWidgetOptions(id)
+                val minWidthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 180)
+                val minHeightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
+                val compact = minHeightDp < 140 || minWidthDp < 160
+                val scale = if (compact) 0.82f else 1f
+                val fontSp = (appearance.fontSizeSp * scale).coerceAtLeast(11f)
+                views.setViewVisibility(R.id.widget_date, if (minHeightDp < 120) View.GONE else View.VISIBLE)
+                views.setViewVisibility(R.id.widget_title, if (minHeightDp < 90) View.GONE else View.VISIBLE)
                 views.themeColor(R.id.widget_background, "setColorFilter", appearance, appearance.backgroundColor,
                     0xFFF7F7F7.toInt(), Color.BLACK)
                 views.setInt(R.id.widget_background, "setImageAlpha", appearance.opacity * 255 / 100)
@@ -204,9 +213,9 @@ class TodayPlanWidgetProvider : AppWidgetProvider() {
                     0xFF666666.toInt(), 0xFFB0B0B0.toInt())
                 views.themeColor(R.id.widget_empty, "setTextColor", appearance, appearance.secondaryTextColor,
                     0xFF666666.toInt(), 0xFFB0B0B0.toInt())
-                views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, appearance.fontSizeSp + 3f)
-                views.setTextViewTextSize(R.id.widget_date, TypedValue.COMPLEX_UNIT_SP, appearance.fontSizeSp - 3f)
-                views.setTextViewTextSize(R.id.widget_empty, TypedValue.COMPLEX_UNIT_SP, appearance.fontSizeSp)
+                views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, fontSp + 3f)
+                views.setTextViewTextSize(R.id.widget_date, TypedValue.COMPLEX_UNIT_SP, fontSp - 3f)
+                views.setTextViewTextSize(R.id.widget_empty, TypedValue.COMPLEX_UNIT_SP, fontSp)
                 val date = SimpleDateFormat("M月d日", Locale.CHINA).format(Calendar.getInstance().time)
                 views.setTextViewText(R.id.widget_date, "$date · ${todayPlans.count { it.completed }}/${todayPlans.size}")
                 views.setViewVisibility(R.id.widget_empty, if (todayPlans.isEmpty()) View.VISIBLE else View.GONE)

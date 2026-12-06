@@ -67,19 +67,46 @@ class TodayScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '今日专注',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: Colors.white.withValues(alpha: 0.88),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                formatMinutes(total),
-                style: theme.textTheme.displaySmall?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '今日专注',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: Colors.white.withValues(alpha: 0.88),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          formatMinutes(total),
+                          style: theme.textTheme.displaySmall?.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '日目标 ${formatMinutes(controller.dailyGoalMinutes * 60)}',
+                          key: const Key('today-goal-label'),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: Colors.white.withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _GoalRing(
+                    progress: controller.dailyGoalProgress,
+                    label: controller.dailyGoalProgress >= 1
+                        ? '已达成'
+                        : '${(controller.dailyGoalProgress * 100).round()}%',
+                  ),
+                ],
               ),
               const SizedBox(height: 18),
               Row(
@@ -263,6 +290,45 @@ class PlanTile extends StatelessWidget {
       ),
     );
     if (shouldDelete == true) controller.deletePlan(plan.id);
+  }
+}
+
+class _GoalRing extends StatelessWidget {
+  const _GoalRing({required this.progress, required this.label});
+
+  final double progress;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = progress.isFinite ? progress.clamp(0.0, 1.0) : 0.0;
+    return SizedBox.square(
+      dimension: 78,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          SizedBox.square(
+            dimension: 78,
+            child: CircularProgressIndicator(
+              key: const Key('today-goal-ring'),
+              value: value,
+              strokeWidth: 7,
+              strokeCap: StrokeCap.round,
+              color: Colors.white,
+              backgroundColor: Colors.white.withValues(alpha: 0.28),
+            ),
+          ),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+              fontSize: 14,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

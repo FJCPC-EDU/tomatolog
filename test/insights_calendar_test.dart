@@ -582,6 +582,27 @@ void main() {
       },
     );
   }
+
+  testWidgets('heatmap buckets logs by weekday and hour', (tester) async {
+    final wednesdayAfternoon = DateTime(2024, 5, 8, 14, 30);
+    final controller = AppController(
+      _storage(
+        logs: [
+          _log('a', 2400, wednesdayAfternoon),
+          _log('b', 1800, wednesdayAfternoon),
+          _log('a', 600, DateTime(2024, 5, 9, 9)),
+        ],
+      ),
+    );
+    try {
+      await controller.load();
+      await _pump(tester, controller);
+      expect(find.byKey(const Key('insights-heatmap')), findsOneWidget);
+      expect(find.textContaining('最专注的时段：周三 14:00–14:59'), findsOneWidget);
+    } finally {
+      await _unmount(tester, controller);
+    }
+  });
 }
 
 TimeLog _log(
@@ -649,7 +670,7 @@ List<({int seconds, Color color})> _slices(WidgetTester tester, Finder ring) =>
 Future<void> _pump(
   WidgetTester tester,
   AppController controller, {
-  Size size = const Size(420, 1600),
+  Size size = const Size(420, 1900),
   double textScale = 1,
 }) async {
   await tester.binding.setSurfaceSize(size);

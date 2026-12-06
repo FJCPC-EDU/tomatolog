@@ -99,9 +99,7 @@ void main() {
         },
       );
 
-      testWidgets('timer fits on one page at $width/$scale', (
-        tester,
-      ) async {
+      testWidgets('timer fits on one page at $width/$scale', (tester) async {
         final controller = AppController(MemoryAppStorage());
         try {
           await controller.load();
@@ -238,11 +236,13 @@ void main() {
           expect(storage.value!['useSystemAccentColor'], isFalse);
         }
         await tester.scrollUntilVisible(find.byKey(_systemAccent), -120);
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(_systemAccent));
         await tester.pumpAndSettle();
         final systemColor = controller.accentColorValue;
         const hsv = HSVColor.fromAHSV(0.3, 197.25, 0.63, 0.87);
         await tester.scrollUntilVisible(find.byKey(_accentPicker), 120);
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(_accentPicker));
         await tester.pumpAndSettle();
         tester
