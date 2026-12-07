@@ -599,6 +599,11 @@ void main() {
       await _pump(tester, controller);
       expect(find.byKey(const Key('insights-heatmap')), findsOneWidget);
       expect(find.textContaining('最专注的时段：周三 14:00–14:59'), findsOneWidget);
+      // Hour ticks must stay horizontal; 24 narrow columns used to stack them.
+      expect(find.text('0时'), findsOneWidget);
+      expect(tester.widget<Text>(find.text('0时')).maxLines, 1);
+      final hourLabel = tester.getSize(find.text('0时'));
+      expect(hourLabel.width, greaterThan(hourLabel.height));
     } finally {
       await _unmount(tester, controller);
     }

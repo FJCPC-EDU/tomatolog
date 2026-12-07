@@ -232,11 +232,21 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   value: entry.seconds / total,
                   color: color,
                 ),
-                trailing: Text(
-                  '${percentage.toStringAsFixed(1)}%\n'
-                  '${formatMinutes(entry.seconds)}',
-                  textAlign: TextAlign.end,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+                trailing: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${percentage.toStringAsFixed(1)}%',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      formatMinutes(entry.seconds),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             );
@@ -743,22 +753,56 @@ class _FocusHeatmap extends StatelessWidget {
                     ),
                 ],
               ),
-              if (day == 6) const SizedBox(height: 2),
             ],
             Row(
               children: [
                 const SizedBox(width: 18),
-                for (var hour = 0; hour < 24; hour++)
+                // One label per six columns: a single column is only ~13px
+                // wide, so a label inside one wraps into stacked digits.
+                for (var hour = 0; hour < 24; hour += 6)
                   Expanded(
-                    child: hour % 6 == 0
-                        ? Text(
-                            '$hour',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          )
-                        : const SizedBox.shrink(),
+                    child: Text(
+                      '$hour时',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.clip,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                   ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Text(
+                  '少',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                for (var step = 0; step <= 4; step++)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 1),
+                    child: Container(
+                      width: 12,
+                      height: 12,
+                      decoration: BoxDecoration(
+                        color: _cellColor(theme, step, 4),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                  ),
+                const SizedBox(width: 6),
+                Text(
+                  '多',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
               ],
             ),
             if (peak > 0) ...[
