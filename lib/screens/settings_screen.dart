@@ -27,6 +27,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.controller.addListener(_handleControllerChange);
     _refreshNotificationStatus();
     final webDav = widget.controller.webDav;
     if (webDav?.configured == true) {
@@ -36,8 +37,13 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   @override
   void dispose() {
+    widget.controller.removeListener(_handleControllerChange);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _handleControllerChange() {
+    if (mounted) setState(() {});
   }
 
   @override
