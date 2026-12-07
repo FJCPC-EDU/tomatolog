@@ -62,6 +62,14 @@ class _SettingsScreenState extends State<SettingsScreen>
     final backgroundPath = widget.controller.backgroundImagePath;
     final batteryUnrestricted =
         _notificationStatus['batteryUnrestricted'] == true;
+    // Older installs keep a low importance channel whose banner / lock screen
+    // toggles are off; the app normalises the channel defaults on launch, so a
+    // false here means the user (or the ROM) turned them off afterwards.
+    final channelStateKnown = _notificationStatus.containsKey('channelHigh');
+    final lockScreenReady =
+        _notificationStatus['channelHigh'] == true &&
+        _notificationStatus['lockscreenVisible'] == true;
+    final miui = _notificationStatus['miui'] == true;
 
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
@@ -330,6 +338,58 @@ class _SettingsScreenState extends State<SettingsScreen>
                     onTap: widget.controller.openCompletionNotificationSettings,
                   ),
                   if (defaultTargetPlatform == TargetPlatform.android) ...[
+                    if (channelStateKnown) ...[
+                      const Divider(height: 1),
+                      ListTile(
+                        key: const Key('settings-lockscreen-banner'),
+                        leading: const Icon(Icons.phonelink_lock_outlined),
+                        title: const Text('锁屏与横幅'),
+                        subtitle: Text(
+                          lockScreenReady
+                              ? '系统已允许提醒出现在锁屏和横幅上'
+                              : '系统关掉了横幅或锁屏显示，点这里去打开',
+                          style: TextStyle(
+                            color: lockScreenReady
+                                ? theme.colorScheme.onSurfaceVariant
+                                : theme.colorScheme.error,
+                          ),
+                        ),
+                        trailing: Text(
+                          lockScreenReady ? '已开启' : '去开启',
+                          style: TextStyle(
+                            color: lockScreenReady
+                                ? theme.colorScheme.onSurfaceVariant
+                                : theme.colorScheme.error,
+                          ),
+                        ),
+                        onTap: () async {
+                          await widget.controller
+                              .openCompletionNotificationSettings();
+                          await _refreshNotificationStatus();
+                        },
+                      ),
+                    ],
+                    if (miui) ...[
+                      const Divider(height: 1),
+                      ListTile(
+                        key: const Key('settings-notification-sound-note'),
+                        leading: const Icon(Icons.music_note_outlined),
+                        title: const Text('提醒音'),
+                        subtitle: const Text(
+                          '小米系统不提供自定义通知音，声音跟随系统「通知音」设置；'
+                          '可以用下面的测试确认。',
+                        ),
+                      ),
+                    ],
+                    const Divider(height: 1),
+                    ListTile(
+                      key: const Key('settings-notification-test'),
+                      leading: const Icon(Icons.campaign_outlined),
+                      title: const Text('试一下提醒'),
+                      subtitle: const Text('发一条测试通知，检查声音、震动和横幅'),
+                      trailing: const Icon(Icons.play_arrow_rounded),
+                      onTap: widget.controller.showCompletionNotificationTest,
+                    ),
                     const Divider(height: 1),
                     ListTile(
                       leading: const Icon(Icons.battery_saver_outlined),

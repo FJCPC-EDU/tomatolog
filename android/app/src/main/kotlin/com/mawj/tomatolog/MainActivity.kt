@@ -408,7 +408,7 @@ class MainActivity : FlutterActivity() {
             "batteryUnrestricted" to
                 (getSystemService(Context.POWER_SERVICE) as PowerManager)
                     .isIgnoringBatteryOptimizations(packageName),
-        )
+        ) + TimerNotificationService.notificationChannelState(this)
     }
 
     private fun openCompletionNotificationSettings() {
@@ -449,6 +449,12 @@ class MainActivity : FlutterActivity() {
     private fun appNotificationSettingsIntent() =
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
             putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                putExtra(
+                    Settings.EXTRA_CHANNEL_ID,
+                    TimerNotificationService.completionChannelId,
+                )
+            }
         }
 
     private fun pickBackgroundImage(result: MethodChannel.Result) {

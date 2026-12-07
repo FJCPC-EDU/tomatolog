@@ -289,8 +289,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 _SettingsGuide(
                   cardKey: const Key('notification-setup-guide'),
                   icon: Icons.notifications_active_rounded,
-                  title: '检查铃声和震动',
-                  message: '部分手机在允许通知后，还需要在系统通知设置中手动开启铃声、震动和横幅。',
+                  title: '检查铃声、震动和横幅',
+                  message:
+                      '部分手机（如 ColorOS、小米）允许通知后，仍会关掉「锁屏」和「横幅」，'
+                      '需要在系统通知设置里手动打开，提醒才叫得醒你。',
                   actionLabel: '去检查',
                   actionIcon: Icons.settings_rounded,
                   onDismiss: _dismissNotificationSetupGuide,

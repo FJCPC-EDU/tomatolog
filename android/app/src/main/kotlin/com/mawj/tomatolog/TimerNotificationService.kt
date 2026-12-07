@@ -330,7 +330,7 @@ class TimerNotificationService : Service() {
         private const val completionTestNotificationId = 28
         private const val goalReminderNotificationId = 30
         private const val timerChannelId = "focus_timer"
-        private const val completionChannelId = "timer_complete_v3"
+        const val completionChannelId = "timer_complete_v3"
         private const val actionShow = "com.mawj.tomatolog.SHOW_TIMER"
         private const val actionComplete = "com.mawj.tomatolog.COMPLETE_TIMER"
         private const val actionAlarm = "com.mawj.tomatolog.TIMER_ALARM"
@@ -465,6 +465,14 @@ class TimerNotificationService : Service() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val manager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            // Channels created by older builds are stuck at low importance and
+            // private lock screen visibility, and importance can only be raised
+            // by deleting and recreating. Do it once per install.
+            val prefs = context.getSharedPreferences("app_permissions", Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("channel_defaults_public", false)) {
+                manager.deleteNotificationChannel(completionChannelId)
+                prefs.edit().putBoolean("channel_defaults_public", true).apply()
+            }
             manager.createNotificationChannels(
                 listOf(
                     NotificationChannel(
@@ -473,6 +481,7 @@ class TimerNotificationService : Service() {
                         NotificationManager.IMPORTANCE_LOW,
                     ).apply {
                         description = "显示当前专注分类和计时"
+                        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                     },
                     NotificationChannel(
                         completionChannelId,
@@ -482,6 +491,8 @@ class TimerNotificationService : Service() {
                         description = "倒计时结束时播放应用内置提示音并震动"
                         enableVibration(true)
                         vibrationPattern = completionVibrationPattern
+                        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                        setShowBadge(true)
                         setSound(
                             completionSoundUri(context),
                             AudioAttributes.Builder()
@@ -491,6 +502,33 @@ class TimerNotificationService : Service() {
                         )
                     },
                 ),
+            )
+        }
+
+        /** Whether ColorOS style notification toggles (banner / lock screen) are on. */
+        fun notificationChannelState(context: Context): Map<String, Boolean> {
+            val miui =
+                listOf(Build.MANUFACTURER, Build.BRAND).any {
+                    it.equals("xiaomi", true) || it.equals("redmi", true) ||
+                        it.equals("poco", true)
+                }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                return mapOf(
+                    "channelHigh" to true,
+                    "lockscreenVisible" to true,
+                    "miui" to miui,
+                )
+            }
+            val manager =
+                context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val channel = manager.getNotificationChannel(completionChannelId)
+            return mapOf(
+                "channelHigh" to
+                    ((channel?.importance ?: -1) >= NotificationManager.IMPORTANCE_HIGH),
+                "lockscreenVisible" to
+                    ((channel?.lockscreenVisibility ?: Notification.VISIBILITY_PRIVATE) ==
+                        Notification.VISIBILITY_PUBLIC),
+                "miui" to miui,
             )
         }
 
