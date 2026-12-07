@@ -11,6 +11,24 @@ import 'package:tomatolog/screens/timer_screen.dart';
 import 'package:tomatolog/services/app_platform_service.dart';
 import 'package:tomatolog/services/app_storage.dart';
 
+/// Drives the full lifecycle sequence real platforms emit. EditableText
+/// registers an AppLifecycleListener, which asserts on skipped states.
+void backgroundAndReturn(WidgetTester tester) {
+  const away = <AppLifecycleState>[
+    AppLifecycleState.inactive,
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+  ];
+  const back = <AppLifecycleState>[
+    AppLifecycleState.hidden,
+    AppLifecycleState.inactive,
+    AppLifecycleState.resumed,
+  ];
+  for (final state in [...away, ...back]) {
+    tester.binding.handleAppLifecycleStateChanged(state);
+  }
+}
+
 void main() {
   testWidgets('hides Android-only setup and floating timer on iOS', (
     tester,
@@ -200,8 +218,7 @@ void main() {
     );
 
     granted = true;
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    backgroundAndReturn(tester);
     await tester.pumpAndSettle();
     expect(
       find.byKey(const Key('notification-permission-guide')),
@@ -253,8 +270,7 @@ void main() {
     expect(settingsOpened, 1);
     expect(find.byKey(const Key('notification-setup-guide')), findsNothing);
 
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    backgroundAndReturn(tester);
     await tester.pumpAndSettle();
     expect(testsSent, 1);
     controller.dispose();

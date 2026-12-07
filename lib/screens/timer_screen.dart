@@ -89,16 +89,26 @@ class TimerScreen extends StatelessWidget {
                                 child: Stack(
                                   fit: StackFit.expand,
                                   children: [
-                                    CircularProgressIndicator(
-                                      value: controller.progress,
-                                      strokeWidth: 24,
-                                      strokeCap: StrokeCap.round,
-                                      color: selected == null
-                                          ? theme.colorScheme.primary
-                                          : Color(selected.colorValue),
-                                      backgroundColor: theme
-                                          .colorScheme
-                                          .surfaceContainerHighest,
+                                    TweenAnimationBuilder<Color?>(
+                                      tween: ColorTween(
+                                        end: selected == null
+                                            ? theme.colorScheme.primary
+                                            : Color(selected.colorValue),
+                                      ),
+                                      duration: const Duration(
+                                        milliseconds: 260,
+                                      ),
+                                      curve: Curves.easeOut,
+                                      builder: (context, color, _) =>
+                                          CircularProgressIndicator(
+                                            value: controller.progress,
+                                            strokeWidth: 24,
+                                            strokeCap: StrokeCap.round,
+                                            color: color,
+                                            backgroundColor: theme
+                                                .colorScheme
+                                                .surfaceContainerHighest,
+                                          ),
                                     ),
                                     Column(
                                       mainAxisAlignment:

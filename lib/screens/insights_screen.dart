@@ -190,6 +190,21 @@ class _InsightsScreenState extends State<InsightsScreen> {
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
+                    // A soft track under the donut makes a single-slice ring read as
+                    // a chart instead of a plain coloured circle.
+                    Container(
+                      width: 180,
+                      height: 180,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: theme.colorScheme.onSurface.withValues(
+                            alpha: 0.06,
+                          ),
+                          width: 180 * 0.16,
+                        ),
+                      ),
+                    ),
                     CustomPaint(
                       key: const Key('insights-category-ring'),
                       size: const Size.square(180),
@@ -412,6 +427,22 @@ class _InsightsScreenState extends State<InsightsScreen> {
                         key: ValueKey('insights-ring-$dayKey'),
                         size: Size.square(diameter),
                         painter: _DonutChartPainter(_slices(seconds)),
+                      )
+                    else
+                      // A faint track keeps empty days reading as the same
+                      // shape as days with data, instead of blank gaps.
+                      Container(
+                        width: diameter,
+                        height: diameter,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: theme.colorScheme.onSurface.withValues(
+                              alpha: 0.07,
+                            ),
+                            width: diameter * 0.16,
+                          ),
+                        ),
                       ),
                     Container(
                       width: diameter * 0.65,

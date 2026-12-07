@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../controllers/app_controller.dart';
 import '../models/daily_plan.dart';
+import '../models/focus_category.dart';
 import '../ui/ui_helpers.dart';
 import 'settings_screen.dart';
 
@@ -169,56 +170,85 @@ class TodayScreen extends StatelessWidget {
             description: '完成一次计时后，这里会显示各分类的用时',
           )
         else
-          ...usedCategories.map((category) {
-            final seconds = secondsByCategory[category.id]!;
-            final color = Color(category.colorValue);
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Card(
-                color: theme.colorScheme.surfaceContainerLowest,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    children: [
-                      CategoryAvatar(category: category),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    controller.categoryPath(category),
-                                  ),
-                                ),
-                                Text(
-                                  formatMinutes(seconds),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            LinearProgressIndicator(
-                              value: seconds / total,
-                              minHeight: 7,
-                              color: color,
-                              backgroundColor: color.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ],
-                        ),
+          Card(
+            color: theme.colorScheme.surfaceContainerLowest,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final (index, category) in usedCategories.indexed) ...[
+                  if (index > 0)
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      indent: 78,
+                      endIndent: 16,
+                      color: theme.colorScheme.outlineVariant.withValues(
+                        alpha: 0.5,
                       ),
-                    ],
+                    ),
+                  _UsageRow(
+                    category: category,
+                    path: controller.categoryPath(category),
+                    seconds: secondsByCategory[category.id]!,
+                    total: total,
                   ),
-                ),
-              ),
-            );
-          }),
+                ],
+              ],
+            ),
+          ),
       ],
+    );
+  }
+}
+
+class _UsageRow extends StatelessWidget {
+  const _UsageRow({
+    required this.category,
+    required this.path,
+    required this.seconds,
+    required this.total,
+  });
+
+  final FocusCategory category;
+  final String path;
+  final int seconds;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color(category.colorValue);
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          CategoryAvatar(category: category),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text(path)),
+                    Text(
+                      formatMinutes(seconds),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                LinearProgressIndicator(
+                  value: total == 0 ? 0 : seconds / total,
+                  minHeight: 7,
+                  color: color,
+                  backgroundColor: color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

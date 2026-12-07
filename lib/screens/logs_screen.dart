@@ -9,16 +9,88 @@ import '../services/app_platform_service.dart';
 import '../services/log_csv.dart';
 import '../ui/ui_helpers.dart';
 
-class LogsScreen extends StatelessWidget {
+class LogsScreen extends StatefulWidget {
   const LogsScreen({super.key, required this.controller});
 
   final AppController controller;
 
   @override
+  State<LogsScreen> createState() => _LogsScreenState();
+}
+
+class _LogsScreenState extends State<LogsScreen> {
+  final ValueNotifier<String> _query = ValueNotifier<String>('');
+
+  AppController get controller => widget.controller;
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final logs = [...controller.logs]
       ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
+    final groups = <({DateTime day, List<TimeLog> logs})>[];
+    for (final log in logs) {
+      final day = DateUtils.dateOnly(log.startedAt.toLocal());
+      if (groups.isNotEmpty && groups.last.day == day) {
+        groups.last.logs.add(log);
+      } else {
+        groups.add((day: day, logs: <TimeLog>[log]));
+      }
+    }
+    // One bar with everything you can act on: filter, export, trash.
+    final filterBar = Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: SizedBox(
+              height: 40,
+              child: TextField(
+                onChanged: (value) => _query.value = value,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: '搜索分类或备注',
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    borderSide: BorderSide.none,
+                  ),
+                  filled: true,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filledTonal(
+            key: const Key('logs-trash'),
+            tooltip: '回收站',
+            onPressed: () => _showTrashSheet(context),
+            icon: Badge(
+              isLabelVisible: controller.trashedLogs.isNotEmpty,
+              label: Text('${controller.trashedLogs.length}'),
+              child: const Icon(Icons.delete_outline_rounded),
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filledTonal(
+            key: const Key('logs-export-csv'),
+            tooltip: '导出 CSV',
+            onPressed: logs.isEmpty ? null : () => _exportCsv(context),
+            icon: const Icon(Icons.ios_share_rounded),
+          ),
+        ],
+      ),
+    );
     return Scaffold(
       backgroundColor: Colors.transparent,
       floatingActionButton: FloatingActionButton.extended(
@@ -29,39 +101,13 @@ class LogsScreen extends StatelessWidget {
       ),
       body: CustomScrollView(
         slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
+          const SliverPadding(
+            padding: EdgeInsets.fromLTRB(20, 24, 20, 16),
             sliver: SliverToBoxAdapter(
-              child: PageHeader(
-                title: '时间日志',
-                subtitle: '每一次投入，都值得被看见。',
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton.filledTonal(
-                      key: const Key('logs-trash'),
-                      tooltip: '回收站',
-                      onPressed: () => _showTrashSheet(context),
-                      icon: Badge(
-                        isLabelVisible: controller.trashedLogs.isNotEmpty,
-                        label: Text('${controller.trashedLogs.length}'),
-                        child: const Icon(Icons.delete_outline_rounded),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton.filledTonal(
-                      key: const Key('logs-export-csv'),
-                      tooltip: '导出 CSV',
-                      onPressed: logs.isEmpty
-                          ? null
-                          : () => _exportCsv(context),
-                      icon: const Icon(Icons.ios_share_rounded),
-                    ),
-                  ],
-                ),
-              ),
+              child: PageHeader(title: '时间日志', subtitle: '每一次投入，都值得被看见。'),
             ),
           ),
+          SliverToBoxAdapter(child: filterBar),
           if (logs.isEmpty)
             const SliverPadding(
               padding: EdgeInsets.symmetric(horizontal: 20),
@@ -74,112 +120,227 @@ class LogsScreen extends StatelessWidget {
               ),
             )
           else
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
-              sliver: SliverList.separated(
-                itemCount: logs.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (context, index) {
-                  final log = logs[index];
-                  final category = controller.categoryById(log.categoryId);
-                  if (category == null) return const SizedBox.shrink();
-                  final startedAt = log.startedAt.toLocal();
-                  final previous = index == 0 ? null : logs[index - 1];
-                  final newDay =
-                      previous == null ||
-                      !DateUtils.isSameDay(
-                        previous.startedAt.toLocal(),
-                        startedAt,
-                      );
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (newDay) ...[
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10, top: 4),
-                          child: Text(
-                            _dayLabel(startedAt),
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
+            ValueListenableBuilder<String>(
+              valueListenable: _query,
+              builder: (context, query, _) {
+                final keyword = query.trim().toLowerCase();
+                final visible = keyword.isEmpty
+                    ? groups
+                    : groups
+                          .map(
+                            (group) => (
+                              day: group.day,
+                              logs: group.logs.where((log) {
+                                final category = controller.categoryById(
+                                  log.categoryId,
+                                );
+                                final name = category == null
+                                    ? '未知分类'
+                                    : controller.categoryPath(category);
+                                return name.toLowerCase().contains(keyword) ||
+                                    (log.note?.toLowerCase().contains(
+                                          keyword,
+                                        ) ??
+                                        false);
+                              }).toList(),
                             ),
+                          )
+                          .where((group) => group.logs.isNotEmpty)
+                          .toList();
+                if (visible.isEmpty) {
+                  return const SliverPadding(
+                    padding: EdgeInsets.symmetric(horizontal: 20),
+                    sliver: SliverToBoxAdapter(
+                      child: EmptyStateCard(
+                        icon: Icons.search_off_rounded,
+                        title: '没有匹配的记录',
+                        description: '换个关键词，或清空搜索框',
+                      ),
+                    ),
+                  );
+                }
+                return SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+                  sliver: SliverList.separated(
+                    itemCount: visible.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 18),
+                    itemBuilder: (context, index) =>
+                        _buildDayGroup(context, visible[index]),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// One day's logs share a single card, so a long list reads as a timeline
+  /// instead of a stack of unrelated tiles.
+  Widget _buildDayGroup(
+    BuildContext context,
+    ({DateTime day, List<TimeLog> logs}) group,
+  ) {
+    final theme = Theme.of(context);
+    final dayTotal = group.logs.fold<int>(
+      0,
+      (sum, log) => sum + log.actualSeconds,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 2, bottom: 10, top: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _dayLabel(group.day),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '合计 ${formatMinutes(dayTotal)}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Card(
+          color: theme.colorScheme.surfaceContainerLowest,
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (var i = 0; i < group.logs.length; i++) ...[
+                if (i > 0)
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    indent: 74,
+                    endIndent: 16,
+                    color: theme.colorScheme.outlineVariant.withValues(
+                      alpha: 0.5,
+                    ),
+                  ),
+                _buildRow(context, group.logs[i]),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRow(BuildContext context, TimeLog log) {
+    final theme = Theme.of(context);
+    final category = controller.categoryById(log.categoryId);
+    final startedAt = log.startedAt.toLocal();
+    final endedAt = log.endedAt.toLocal();
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Dismissible(
+      key: ValueKey('log-${log.id}'),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 20),
+        color: theme.colorScheme.errorContainer,
+        child: Icon(
+          Icons.delete_outline_rounded,
+          color: theme.colorScheme.onErrorContainer,
+        ),
+      ),
+      onDismissed: (_) {
+        final messenger = ScaffoldMessenger.of(context);
+        controller.deleteLog(log.id);
+        messenger.showSnackBar(
+          SnackBar(
+            content: const Text('已移入回收站'),
+            action: SnackBarAction(
+              label: '撤销',
+              onPressed: () => controller.restoreLog(log.id),
+            ),
+          ),
+        );
+      },
+      child: InkWell(
+        onLongPress: () => _confirmDelete(context, log),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              category == null
+                  ? CircleAvatar(
+                      backgroundColor:
+                          theme.colorScheme.surfaceContainerHighest,
+                      child: Icon(
+                        Icons.help_outline_rounded,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    )
+                  : CategoryAvatar(category: category),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            category == null
+                                ? '未知分类'
+                                : controller.categoryPath(category),
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        Text(
+                          formatMinutes(log.actualSeconds),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        StatusBadge(status: log.status),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${twoDigits(startedAt.hour)}:'
+                            '${twoDigits(startedAt.minute)}–'
+                            '${twoDigits(endedAt.hour)}:'
+                            '${twoDigits(endedAt.minute)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: muted,
                           ),
                         ),
                       ],
-                      Card(
-                        color: theme.colorScheme.surfaceContainerLowest,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(24),
-                          onLongPress: () => _confirmDelete(context, log),
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                CategoryAvatar(category: category),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              controller.categoryPath(category),
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                          ),
-                                          Text(
-                                            formatMinutes(log.actualSeconds),
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Row(
-                                        children: [
-                                          StatusBadge(status: log.status),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: Text(
-                                              formatDate(startedAt),
-                                              style: theme.textTheme.bodySmall
-                                                  ?.copyWith(
-                                                    color: theme
-                                                        .colorScheme
-                                                        .onSurfaceVariant,
-                                                  ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      if (log.note != null) ...[
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          log.note!,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                    ),
+                    if (log.note != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        log.note!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
-                  );
-                },
+                  ],
+                ),
               ),
-            ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }
