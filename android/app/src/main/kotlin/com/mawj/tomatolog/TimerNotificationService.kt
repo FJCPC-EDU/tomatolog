@@ -696,10 +696,25 @@ class TimerNotificationService : Service() {
                     timerActivityIntent(context),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
-            alarmManager.setAlarmClock(
-                AlarmManager.AlarmClockInfo(active.timeBaseWallClock, showIntent),
-                operation,
-            )
+            // setAlarmClock throws once the user revokes exact alarms on API 31+,
+            // and an inexact alarm still finishes the timer close enough.
+            val exactAllowed =
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                    alarmManager.canScheduleExactAlarms()
+            runCatching {
+                if (exactAllowed) {
+                    alarmManager.setAlarmClock(
+                        AlarmManager.AlarmClockInfo(active.timeBaseWallClock, showIntent),
+                        operation,
+                    )
+                } else {
+                    alarmManager.setAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        active.timeBaseWallClock,
+                        operation,
+                    )
+                }
+            }
         }
 
         private fun cancelScheduledCompletion(context: Context) {

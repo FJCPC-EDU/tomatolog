@@ -195,20 +195,12 @@ class _SettingsScreenState extends State<SettingsScreen>
           const _SectionHeader(
             icon: Icons.timelapse_rounded,
             title: '专注',
-            subtitle: '定一个可达的目标，专注时放点白噪音。',
+            subtitle: '定一个可达的每日和每周目标。',
           ),
           Card(
             color: theme.colorScheme.surfaceContainerLowest,
             child: Column(
               children: [
-                SwitchListTile(
-                  key: const Key('settings-white-noise'),
-                  title: const Text('专注时播放白噪音'),
-                  subtitle: const Text('只有计时运行时才响，省电。'),
-                  value: widget.controller.whiteNoiseEnabled,
-                  onChanged: widget.controller.setWhiteNoiseEnabled,
-                ),
-                const Divider(height: 1),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                   child: Row(

@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../ui/ui_helpers.dart';
-import 'white_noise.dart';
 
 class AppPlatformService {
   static const _channel = MethodChannel('tomatolog/platform');
@@ -97,16 +96,6 @@ class AppPlatformService {
       await _invoke<bool>('requestPinTodayPlanWidget') ?? false;
 
   Future<void> showToast(String message) => _invoke<void>('showToast', message);
-
-  /// Loops a synthesized white-noise buffer natively while the timer runs.
-  Future<void> startWhiteNoise({double volume = 0.45}) async {
-    await _invoke<void>('startWhiteNoise', {
-      'bytes': whiteNoiseWav(),
-      'volume': volume,
-    });
-  }
-
-  Future<void> stopWhiteNoise() => _invoke<void>('stopWhiteNoise');
 
   Future<void> showGoalReminder({
     required String title,
@@ -367,7 +356,10 @@ class AppPlatformService {
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       image.dispose();
       if (data == null) return null;
-      return _iconCache[key] = data.buffer.asUint8List();
+      return _iconCache[key] = data.buffer.asUint8List(
+        data.offsetInBytes,
+        data.lengthInBytes,
+      );
     } on Object catch (error) {
       debugPrint('Category notification icon failed: $error');
       return null;

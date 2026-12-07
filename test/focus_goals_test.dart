@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomatolog/controllers/app_controller.dart';
 import 'package:tomatolog/services/app_storage.dart';
-import 'package:tomatolog/services/white_noise.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -48,19 +47,14 @@ void main() {
     );
   });
 
-  test('goal minutes clamp to a sane range', () {
+  test('goal minutes clamp to the range the sliders offer', () {
     controller.setDailyGoalMinutes(1);
-    expect(controller.dailyGoalMinutes, 5);
+    expect(controller.dailyGoalMinutes, AppController.dailyGoalMinMinutes);
     controller.setDailyGoalMinutes(100000);
-    expect(controller.dailyGoalMinutes, AppController.maxMinutes);
+    expect(controller.dailyGoalMinutes, AppController.dailyGoalMaxMinutes);
     controller.setWeeklyGoalMinutes(1);
-    expect(controller.weeklyGoalMinutes, 5);
-  });
-
-  test('white noise wav has a valid riff header', () {
-    final bytes = whiteNoiseWav(seconds: 1);
-    expect(String.fromCharCodes(bytes.sublist(0, 4)), 'RIFF');
-    expect(String.fromCharCodes(bytes.sublist(8, 12)), 'WAVE');
-    expect(bytes.length, greaterThan(20000));
+    expect(controller.weeklyGoalMinutes, AppController.weeklyGoalMinMinutes);
+    controller.setWeeklyGoalMinutes(100000);
+    expect(controller.weeklyGoalMinutes, AppController.weeklyGoalMaxMinutes);
   });
 }

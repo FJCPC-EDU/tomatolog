@@ -1,7 +1,6 @@
 import Flutter
 import UIKit
 import UserNotifications
-import AVFoundation
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -13,7 +12,6 @@ import AVFoundation
   private let timerActionsKey = "native_timer_actions"
   private var exportHandler: ((Bool) -> Void)?
   private var exportTempURL: URL?
-  private var whiteNoisePlayer: AVAudioPlayer?
   private var nowMillis: Int { Int(Date().timeIntervalSince1970 * 1000) }
 
   override func application(
@@ -60,22 +58,12 @@ import AVFoundation
         delay: nil
       )
       result(nil)
-    case "startWhiteNoise":
-      guard let arguments = call.arguments as? [String: Any],
-        let data = arguments["bytes"] as? FlutterStandardTypedData
-      else {
-        result(FlutterError(code: "invalid_audio", message: "白噪音数据无效", details: nil))
-        return
-      }
-      let volume = Float((arguments["volume"] as? NSNumber)?.doubleValue ?? 0.45)
-      startWhiteNoise(data.data, volume: volume, result: result)
-    case "stopWhiteNoise":
-      stopWhiteNoise()
-      result(nil)
     case "showGoalReminder":
       let arguments = call.arguments as? [String: Any]
       addNotification(
-        identifier: "\(notificationPrefix)goal",
+        // Deliberately outside notificationPrefix: the weekly goal reminder must
+        // survive clearTimerNotifications.
+        identifier: "tomatolog.goal.reminder",
         title: (arguments?["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "番茄日志",
         body: arguments?["body"] as? String ?? "",
         delay: nil
@@ -487,42 +475,6 @@ import AVFoundation
     seconds >= 3600
       ? String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
       : String(format: "%02d:%02d", seconds / 60, seconds % 60)
-  }
-
-  private func startWhiteNoise(
-    _ data: Data, volume: Float, result: @escaping FlutterResult
-  ) {
-    let clamped = max(0, min(1, volume))
-    if let player = whiteNoisePlayer, player.isPlaying {
-      player.volume = clamped
-      result(nil)
-      return
-    }
-    stopWhiteNoise()
-    do {
-      let url = FileManager.default.temporaryDirectory
-        .appendingPathComponent("tomatolog-white-noise.wav")
-      try data.write(to: url, options: .atomic)
-      let session = AVAudioSession.sharedInstance()
-      // Ambient keeps other audio playing and respects the silent switch.
-      try session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
-      try session.setActive(true)
-      let player = try AVAudioPlayer(contentsOf: url)
-      player.numberOfLoops = -1
-      player.volume = clamped
-      player.play()
-      whiteNoisePlayer = player
-      result(nil)
-    } catch {
-      result(
-        FlutterError(
-          code: "white_noise_failed", message: error.localizedDescription, details: nil))
-    }
-  }
-
-  private func stopWhiteNoise() {
-    whiteNoisePlayer?.stop()
-    whiteNoisePlayer = nil
   }
 
   private func addNotification(

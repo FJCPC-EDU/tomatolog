@@ -23,6 +23,8 @@ class TodayScreen extends StatelessWidget {
     final todayPlans = controller.plans
         .where((plan) => plan.occursOn(now))
         .toList();
+    // Sum stays in sync with the per-category rows below: those bars divide by
+    // this number, so a narrower focus-only total would push them past 100%.
     final total = secondsByCategory.values.fold(0, (sum, value) => sum + value);
     final usedCategories = controller.categories
         .where((category) => secondsByCategory.containsKey(category.id))
@@ -397,6 +399,14 @@ Future<void> showPlanDialog(
   AppController controller,
   DateTime initialDate,
 ) async {
+  final activeCategories = controller.activeCategories;
+  if (activeCategories.isEmpty) {
+    // Nothing to plan against; without a category the dialog cannot be saved.
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('先创建一个分类，再来添加计划')));
+    return;
+  }
   var startDate = DateTime(
     initialDate.year,
     initialDate.month,
@@ -410,94 +420,96 @@ Future<void> showPlanDialog(
   );
   var endDate = defaultEndDate.isAfter(lastDate) ? lastDate : defaultEndDate;
   final minutesController = TextEditingController(text: '25');
-  var categoryId =
-      controller.selectedCategoryId ?? controller.activeCategories.first.id;
+  var categoryId = controller.selectedCategoryId ?? activeCategories.first.id;
 
   final shouldSave = await showDialog<bool>(
     context: context,
-    builder: (context) => StatefulBuilder(
-      builder: (context, setState) => AlertDialog(
-        title: const Text('添加每日循环计划'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: categoryId,
-                decoration: const InputDecoration(labelText: '分类'),
-                items: controller.activeCategories
-                    .map(
-                      (category) => DropdownMenuItem(
-                        value: category.id,
-                        child: Text(controller.categoryPath(category)),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (value) {
-                  if (value != null) setState(() => categoryId = value);
-                },
-              ),
-              const SizedBox(height: 8),
-              _DateTile(
-                label: '开始日期',
-                date: startDate,
-                onTap: () async {
-                  final selected = await _pickDate(context, startDate);
-                  if (selected == null) return;
-                  setState(() {
-                    startDate = selected;
-                    if (endDate.isBefore(startDate)) endDate = startDate;
-                  });
-                },
-              ),
-              _DateTile(
-                label: '结束日期',
-                date: endDate,
-                onTap: () async {
-                  final selected = await _pickDate(context, endDate);
-                  if (selected != null) setState(() => endDate = selected);
-                },
-              ),
-              TextField(
-                controller: minutesController,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(
-                  labelText: '每日目标',
-                  suffixText: '分钟',
+    builder: (context) => ControllerOwner(
+      controllers: [minutesController],
+      child: StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('添加每日循环计划'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: categoryId,
+                  decoration: const InputDecoration(labelText: '分类'),
+                  items: controller.activeCategories
+                      .map(
+                        (category) => DropdownMenuItem(
+                          value: category.id,
+                          child: Text(controller.categoryPath(category)),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) {
+                    if (value != null) setState(() => categoryId = value);
+                  },
                 ),
-              ),
-              const SizedBox(height: 12),
-              const Align(
-                alignment: Alignment.centerLeft,
-                child: Text('计划会在所选日期范围内每天出现。'),
-              ),
-            ],
+                const SizedBox(height: 8),
+                _DateTile(
+                  label: '开始日期',
+                  date: startDate,
+                  onTap: () async {
+                    final selected = await _pickDate(context, startDate);
+                    if (selected == null) return;
+                    setState(() {
+                      startDate = selected;
+                      if (endDate.isBefore(startDate)) endDate = startDate;
+                    });
+                  },
+                ),
+                _DateTile(
+                  label: '结束日期',
+                  date: endDate,
+                  onTap: () async {
+                    final selected = await _pickDate(context, endDate);
+                    if (selected != null) setState(() => endDate = selected);
+                  },
+                ),
+                TextField(
+                  controller: minutesController,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    labelText: '每日目标',
+                    suffixText: '分钟',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('计划会在所选日期范围内每天出现。'),
+                ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final invalidDates = endDate.isBefore(startDate);
+                final minutes = int.tryParse(minutesController.text);
+                if (invalidDates ||
+                    minutes == null ||
+                    minutes <= 0 ||
+                    minutes > AppController.maxMinutes) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('请输入 1–1440 分钟的每日目标')),
+                  );
+                  return;
+                }
+                Navigator.pop(context, true);
+              },
+              child: const Text('保存'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final invalidDates = endDate.isBefore(startDate);
-              final minutes = int.tryParse(minutesController.text);
-              if (invalidDates ||
-                  minutes == null ||
-                  minutes <= 0 ||
-                  minutes > AppController.maxMinutes) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('请输入 1–1440 分钟的每日目标')),
-                );
-                return;
-              }
-              Navigator.pop(context, true);
-            },
-            child: const Text('保存'),
-          ),
-        ],
       ),
     ),
   );
@@ -511,7 +523,6 @@ Future<void> showPlanDialog(
       plannedMinutes: minutes,
     );
   }
-  minutesController.dispose();
 }
 
 class _DateTile extends StatelessWidget {

@@ -711,6 +711,10 @@ void main() {
     );
     final fitness = controller.categories.last;
     controller.addManualLog(categoryId: fitness.id, minutes: 20);
+    // Put the log in the bin first: deleting the category must also clear bins
+    // rows that could never be restored.
+    controller.deleteLog(controller.logs.single.id);
+    expect(controller.trashedLogs, hasLength(1));
     controller.addPlan(
       startDate: DateTime(2026, 7, 31),
       endDate: DateTime(2026, 8, 2),
@@ -726,6 +730,7 @@ void main() {
     expect(controller.categoryById(fitness.id), isNull);
     expect(controller.logs, isEmpty);
     expect(controller.plans, isEmpty);
+    expect(controller.trashedLogs, isEmpty);
     await Future<void>.delayed(Duration.zero);
 
     final restored = AppController(storage);

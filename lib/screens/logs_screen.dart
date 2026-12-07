@@ -48,25 +48,22 @@ class _LogsScreenState extends State<LogsScreen> {
       child: Row(
         children: [
           Expanded(
-            child: SizedBox(
-              height: 40,
-              child: TextField(
-                onChanged: (value) => _query.value = value,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  hintText: '搜索分类或备注',
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(20),
-                    borderSide: BorderSide.none,
-                  ),
-                  filled: true,
+            child: TextField(
+              onChanged: (value) => _query.value = value,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: '搜索分类或备注',
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
                 ),
+                prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  borderSide: BorderSide.none,
+                ),
+                filled: true,
               ),
             ),
           ),
@@ -508,76 +505,85 @@ class _LogsScreenState extends State<LogsScreen> {
   }
 
   Future<void> _showManualLogDialog(BuildContext context) async {
+    final activeCategories = controller.activeCategories;
+    if (activeCategories.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('先创建一个分类，再来补记时间')));
+      return;
+    }
     final minutesController = TextEditingController(text: '25');
     final noteController = TextEditingController();
-    var categoryId =
-        controller.selectedCategoryId ?? controller.activeCategories.first.id;
+    var categoryId = controller.selectedCategoryId ?? activeCategories.first.id;
 
     final shouldSave = await showDialog<bool>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          return AlertDialog(
-            title: const Text('补记时间'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<String>(
-                    initialValue: categoryId,
-                    decoration: const InputDecoration(labelText: '分类'),
-                    items: controller.activeCategories
-                        .map(
-                          (category) => DropdownMenuItem(
-                            value: category.id,
-                            child: Text(controller.categoryPath(category)),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (value) {
-                      if (value != null) {
-                        setDialogState(() => categoryId = value);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: minutesController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: '时长（分钟）'),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: noteController,
-                    maxLength: 80,
-                    decoration: const InputDecoration(labelText: '备注（可选）'),
-                  ),
-                ],
+      builder: (context) => ControllerOwner(
+        controllers: [minutesController, noteController],
+        child: StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('补记时间'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      initialValue: categoryId,
+                      decoration: const InputDecoration(labelText: '分类'),
+                      items: controller.activeCategories
+                          .map(
+                            (category) => DropdownMenuItem(
+                              value: category.id,
+                              child: Text(controller.categoryPath(category)),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() => categoryId = value);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: minutesController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: '时长（分钟）'),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: noteController,
+                      maxLength: 80,
+                      decoration: const InputDecoration(labelText: '备注（可选）'),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  final minutes = int.tryParse(minutesController.text);
-                  if (minutes == null ||
-                      minutes <= 0 ||
-                      minutes > AppController.maxMinutes) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('请输入 1–1440 分钟')),
-                    );
-                    return;
-                  }
-                  Navigator.pop(context, true);
-                },
-                child: const Text('保存'),
-              ),
-            ],
-          );
-        },
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    final minutes = int.tryParse(minutesController.text);
+                    if (minutes == null ||
+                        minutes <= 0 ||
+                        minutes > AppController.maxMinutes) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('请输入 1–1440 分钟')),
+                      );
+                      return;
+                    }
+                    Navigator.pop(context, true);
+                  },
+                  child: const Text('保存'),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
 
@@ -588,8 +594,6 @@ class _LogsScreenState extends State<LogsScreen> {
         note: noteController.text,
       );
     }
-    minutesController.dispose();
-    noteController.dispose();
   }
 
   Future<void> _confirmDelete(BuildContext context, TimeLog log) async {

@@ -20,19 +20,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final whiteNoise = find.byKey(const Key('settings-white-noise'));
-    await tester.scrollUntilVisible(whiteNoise, 200);
-    await tester.pumpAndSettle();
-    expect(tester.widget<SwitchListTile>(whiteNoise).value, isFalse);
-
-    await tester.tap(whiteNoise);
-    await tester.pump();
-    expect(controller.whiteNoiseEnabled, isTrue);
-    expect(tester.widget<SwitchListTile>(whiteNoise).value, isTrue);
-
     final reminder = find.byKey(const Key('settings-goal-reminder'));
     await tester.scrollUntilVisible(reminder, 200);
     await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(reminder).value, isFalse);
     await tester.tap(reminder);
     await tester.pump();
     expect(controller.goalReminderEnabled, isTrue);

@@ -632,17 +632,26 @@ class _WeekCompare extends StatelessWidget {
                   color: theme.colorScheme.primary,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  '连续专注 ${controller.currentStreakDays} 天',
-                  key: const Key('insights-streak'),
-                  style: theme.textTheme.bodySmall,
+                Flexible(
+                  child: Text(
+                    '连续专注 ${controller.currentStreakDays} 天',
+                    key: const Key('insights-streak'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
                 ),
-                const Spacer(),
-                Text(
-                  '周目标 ${(controller.weeklyGoalProgress * 100).round()}%',
-                  key: const Key('insights-week-goal'),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(
+                    '周目标 ${(controller.weeklyGoalProgress * 100).round()}%',
+                    key: const Key('insights-week-goal'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
@@ -685,8 +694,13 @@ class _WeekBar extends StatelessWidget {
     return Row(
       children: [
         SizedBox(
-          width: 32,
-          child: Text(label, style: theme.textTheme.bodySmall),
+          width: 40,
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall,
+          ),
         ),
         Expanded(
           child: ClipRRect(
@@ -707,9 +721,11 @@ class _WeekBar extends StatelessWidget {
         ),
         const SizedBox(width: 10),
         SizedBox(
-          width: 76,
+          width: 92,
           child: Text(
             formatMinutes(seconds),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.right,
             style: theme.textTheme.bodySmall?.copyWith(
               fontWeight: FontWeight.w600,

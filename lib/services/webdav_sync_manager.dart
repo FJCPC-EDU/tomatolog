@@ -612,7 +612,33 @@ class WebDavSyncManager extends ChangeNotifier {
   static bool _sameData(
     Map<String, Object?> left,
     Map<String, Object?> right,
-  ) => jsonEncode(left) == jsonEncode(right);
+  ) => jsonEncode(_canonical(left)) == jsonEncode(_canonical(right));
+
+  /// The merger emits id-sorted lists while the store keeps logs newest-first,
+  /// so a plain jsonEncode comparison never matched and every sync re-uploaded.
+  static Object? _canonical(Object? value) {
+    if (value is Map) {
+      return {
+        for (final entry in value.entries)
+          entry.key.toString(): _canonical(entry.value),
+      };
+    }
+    if (value is List) {
+      final items = value.map(_canonical).toList();
+      final isIdList = items.every(
+        (item) => item is Map && item['id'] is String,
+      );
+      if (isIdList) {
+        items.sort(
+          (a, b) => ((a as Map)['id'] as String).compareTo(
+            (b as Map)['id'] as String,
+          ),
+        );
+      }
+      return items;
+    }
+    return value;
+  }
 
   static DateTime _backupTimeFromName(String name) {
     final match = RegExp(
@@ -637,7 +663,16 @@ class WebDavSyncManager extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _autoSyncTimer?.cancel();
     super.dispose();
+  }
+
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    if (_disposed) return;
+    super.notifyListeners();
   }
 }

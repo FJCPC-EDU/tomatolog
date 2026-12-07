@@ -886,7 +886,9 @@ class _CategoryPicker extends StatelessWidget {
             ),
           ),
         Tooltip(
-          message: controller.phase == TimerPhase.idle ? '长按直接用上次的时长开始' : '',
+          message: controller.phase == TimerPhase.idle && selected != null
+              ? '长按直接用上次的时长开始'
+              : '',
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
             onLongPress: controller.phase == TimerPhase.idle && selected != null

@@ -31,6 +31,14 @@ String buildLogsCsv(
   return buffer.toString();
 }
 
-String _csvCell(String value) => value.contains(RegExp(r'[",\r\n]'))
-    ? '"${value.replaceAll('"', '""')}"'
-    : value;
+/// Quoted when needed, and prefixed with a quote mark when it starts with a
+/// character Excel would treat as a formula.
+String _csvCell(String value) {
+  var cell = value;
+  if (cell.isNotEmpty && '=+-@'.contains(cell[0])) {
+    cell = "'$cell";
+  }
+  return cell.contains(RegExp(r'[",\r\n]'))
+      ? '"${cell.replaceAll('"', '""')}"'
+      : cell;
+}

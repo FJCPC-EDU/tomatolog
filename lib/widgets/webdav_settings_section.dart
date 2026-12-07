@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../services/sync_backup_models.dart';
+import '../ui/ui_helpers.dart';
 
 class WebDavConnectionDraft {
   const WebDavConnectionDraft({
@@ -329,109 +330,114 @@ class _WebDavSettingsSectionState extends State<WebDavSettingsSection> {
   }
 
   Future<void> _showConnectionDialog() async {
+    if (_busy) {
+      // _run would drop the draft on the floor while a sync is in flight.
+      _showToast('正在处理上一项操作，稍后再试');
+      return;
+    }
     final serverController = TextEditingController(text: widget.serverUrl);
     final usernameController = TextEditingController(text: widget.username);
     final passwordController = TextEditingController();
     var obscurePassword = true;
     final draft = await showDialog<WebDavConnectionDraft>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('WebDAV 配置'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: serverController,
-                  keyboardType: TextInputType.url,
-                  autocorrect: false,
-                  decoration: const InputDecoration(
-                    labelText: '服务器地址',
-                    hintText: 'https://example.com/dav/',
-                    prefixIcon: Icon(Icons.language_rounded),
+      builder: (dialogContext) => ControllerOwner(
+        controllers: [serverController, usernameController, passwordController],
+        child: StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('WebDAV 配置'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: serverController,
+                    keyboardType: TextInputType.url,
+                    autocorrect: false,
+                    decoration: const InputDecoration(
+                      labelText: '服务器地址',
+                      hintText: 'https://example.com/dav/',
+                      prefixIcon: Icon(Icons.language_rounded),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: usernameController,
-                  autocorrect: false,
-                  decoration: const InputDecoration(
-                    labelText: '用户名',
-                    prefixIcon: Icon(Icons.person_outline_rounded),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: usernameController,
+                    autocorrect: false,
+                    decoration: const InputDecoration(
+                      labelText: '用户名',
+                      prefixIcon: Icon(Icons.person_outline_rounded),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: passwordController,
-                  obscureText: obscurePassword,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: InputDecoration(
-                    labelText: '密码',
-                    hintText: widget.hasSavedPassword ? '留空则使用已保存密码' : null,
-                    prefixIcon: const Icon(Icons.lock_outline_rounded),
-                    suffixIcon: IconButton(
-                      tooltip: obscurePassword ? '显示密码' : '隐藏密码',
-                      onPressed: () => setDialogState(
-                        () => obscurePassword = !obscurePassword,
-                      ),
-                      icon: Icon(
-                        obscurePassword
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: passwordController,
+                    obscureText: obscurePassword,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                      labelText: '密码',
+                      hintText: widget.hasSavedPassword ? '留空则使用已保存密码' : null,
+                      prefixIcon: const Icon(Icons.lock_outline_rounded),
+                      suffixIcon: IconButton(
+                        tooltip: obscurePassword ? '显示密码' : '隐藏密码',
+                        onPressed: () => setDialogState(
+                          () => obscurePassword = !obscurePassword,
+                        ),
+                        icon: Icon(
+                          obscurePassword
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('取消'),
+              ),
+              TextButton(
+                onPressed: () async {
+                  final value = _connectionDraft(
+                    serverController,
+                    usernameController,
+                    passwordController,
+                  );
+                  if (value == null) {
+                    _showToast('请填写服务器地址和用户名');
+                    return;
+                  }
+                  await _run(
+                    () => widget.onTestConnection(value),
+                    successMessage: '连接成功',
+                  );
+                },
+                child: const Text('测试连接'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final value = _connectionDraft(
+                    serverController,
+                    usernameController,
+                    passwordController,
+                  );
+                  if (value == null) {
+                    _showToast('请填写服务器地址和用户名');
+                    return;
+                  }
+                  Navigator.pop(dialogContext, value);
+                },
+                child: const Text('保存'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () async {
-                final value = _connectionDraft(
-                  serverController,
-                  usernameController,
-                  passwordController,
-                );
-                if (value == null) {
-                  _showToast('请填写服务器地址和用户名');
-                  return;
-                }
-                await _run(
-                  () => widget.onTestConnection(value),
-                  successMessage: '连接成功',
-                );
-              },
-              child: const Text('测试连接'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final value = _connectionDraft(
-                  serverController,
-                  usernameController,
-                  passwordController,
-                );
-                if (value == null) {
-                  _showToast('请填写服务器地址和用户名');
-                  return;
-                }
-                Navigator.pop(dialogContext, value);
-              },
-              child: const Text('保存'),
-            ),
-          ],
         ),
       ),
     );
-    serverController.dispose();
-    usernameController.dispose();
-    passwordController.dispose();
     if (draft != null) {
       await _run(
         () => widget.onSaveConnection(draft),

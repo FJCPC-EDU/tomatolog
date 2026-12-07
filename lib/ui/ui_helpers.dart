@@ -249,3 +249,33 @@ class StatusBadge extends StatelessWidget {
     );
   }
 }
+
+/// Owns [controllers] for a dialog: they are disposed only once the dialog
+/// subtree is gone, so a route that is still animating out never touches a
+/// disposed controller.
+class ControllerOwner extends StatefulWidget {
+  const ControllerOwner({
+    super.key,
+    required this.controllers,
+    required this.child,
+  });
+
+  final List<TextEditingController> controllers;
+  final Widget child;
+
+  @override
+  State<ControllerOwner> createState() => _ControllerOwnerState();
+}
+
+class _ControllerOwnerState extends State<ControllerOwner> {
+  @override
+  void dispose() {
+    for (final controller in widget.controllers) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
