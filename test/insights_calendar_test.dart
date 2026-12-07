@@ -35,18 +35,23 @@ void main() {
       _log('z', 0, day),
       _log(
         'a',
-        20,
-        DateTime(2024, 1, 31, 23, 59),
-        endedAt: DateTime(2024, 2, 1, 0, 1),
+        30,
+        DateTime(2024, 1, 31, 23, 50),
+        endedAt: DateTime(2024, 2, 1, 0, 20),
       ),
       _log('b', 999, DateTime(2024, 2, 1)),
     ]);
+    // The 23:50–00:20 session belongs to both days: 10s before midnight and
+    // 20s after, instead of loading all 30s onto Jan 31.
     expect(three[day], [
-      (categoryId: 'a', seconds: 60),
+      (categoryId: 'a', seconds: 50),
       (categoryId: 'b', seconds: 30),
       (categoryId: 'missing', seconds: 10),
     ]);
-    expect(three[DateTime(2024, 2, 1)], [(categoryId: 'b', seconds: 999)]);
+    expect(three[DateTime(2024, 2, 1)], [
+      (categoryId: 'b', seconds: 999),
+      (categoryId: 'a', seconds: 20),
+    ]);
     final utc = DateTime.utc(2024, 2, 29, 23, 55);
     final local = utc.toLocal();
     expect(

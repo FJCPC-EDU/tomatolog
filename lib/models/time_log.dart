@@ -50,4 +50,47 @@ class TimeLog {
       note: json['note'] as String?,
     );
   }
+
+  /// Seconds of this session that fall inside the local [start, end) window.
+  ///
+  /// A session running past midnight is split by wall-clock share instead of
+  /// loading the whole span onto the day it started, so daily totals and plan
+  /// completion follow the calendar the user sees. Pauses are spread
+  /// proportionally, which stays exact for sessions that were never paused.
+  int secondsInRange(DateTime start, DateTime end) {
+    if (actualSeconds <= 0) return 0;
+    final from = startedAt.toLocal();
+    final to = endedAt.toLocal();
+    if (!to.isAfter(from)) return 0;
+    if (!from.isBefore(start) && !to.isAfter(end)) return actualSeconds;
+    final lo = from.isAfter(start) ? from : start;
+    final hi = to.isBefore(end) ? to : end;
+    if (!hi.isAfter(lo)) return 0;
+    final share =
+        hi.difference(lo).inMilliseconds / to.difference(from).inMilliseconds;
+    return (actualSeconds * share).round();
+  }
+
+  /// Seconds inside the local calendar day that contains [day].
+  int secondsOnDay(DateTime day) {
+    final local = day.toLocal();
+    final start = DateTime(local.year, local.month, local.day);
+    return secondsInRange(start, start.add(const Duration(days: 1)));
+  }
+
+  /// Local days this session touches, oldest first; always its start day.
+  List<DateTime> get spannedDays {
+    final from = startedAt.toLocal();
+    final to = endedAt.toLocal();
+    final days = <DateTime>[];
+    var cursor = DateTime(from.year, from.month, from.day);
+    final last = DateTime(to.year, to.month, to.day);
+    // A stopped session is capped at 24h, so this normally yields one or two
+    // days; the guard only keeps a hand-edited range from looping forever.
+    while (!cursor.isAfter(last) && days.length < 400) {
+      days.add(cursor);
+      cursor = DateTime(cursor.year, cursor.month, cursor.day + 1);
+    }
+    return days;
+  }
 }

@@ -39,17 +39,16 @@ class _InsightsScreenState extends State<InsightsScreen> {
     final monthSeconds = <DateTime, Map<String, int>>{};
     var logCount = 0;
     for (final log in widget.controller.logs) {
-      final startedAt = log.startedAt;
-      if (!startedAt.isBefore(range.$1) && startedAt.isBefore(range.$2)) {
+      final inRange = log.secondsInRange(range.$1, range.$2);
+      if (inRange > 0) {
         logCount++;
-        _addLogSeconds(rangeSeconds, log);
+        _addLogSeconds(rangeSeconds, log, seconds: inRange);
       }
-      if (!startedAt.isBefore(_displayedMonth) &&
-          startedAt.isBefore(monthEnd)) {
-        _addLogSeconds(
-          monthSeconds[DateUtils.dateOnly(startedAt.toLocal())] ??= {},
-          log,
-        );
+      for (final day in log.spannedDays) {
+        if (day.isBefore(_displayedMonth) || !day.isBefore(monthEnd)) continue;
+        final share = log.secondsOnDay(day);
+        if (share <= 0) continue;
+        _addLogSeconds(monthSeconds[day] ??= {}, log, seconds: share);
       }
     }
     final selectedPlans = widget.controller.plans
@@ -540,16 +539,21 @@ Map<DateTime, List<({String categoryId, int seconds})>>
 insightsDailyCategorySeconds(Iterable<TimeLog> logs) {
   final days = <DateTime, Map<String, int>>{};
   for (final log in logs) {
-    final day = DateUtils.dateOnly(log.startedAt.toLocal());
-    _addLogSeconds(days[day] ??= {}, log);
+    for (final day in log.spannedDays) {
+      _addLogSeconds(days[day] ??= {}, log, seconds: log.secondsOnDay(day));
+    }
   }
   return days.map(
     (date, seconds) => MapEntry(date, _sortedCategorySeconds(seconds)),
   );
 }
 
-void _addLogSeconds(Map<String, int> seconds, TimeLog log) {
-  seconds[log.categoryId] = (seconds[log.categoryId] ?? 0) + log.actualSeconds;
+/// Adds [log] to [values]; [seconds] defaults to the whole session, so a
+/// session split across midnight contributes only the day's share when given.
+void _addLogSeconds(Map<String, int> values, TimeLog log, {int? seconds}) {
+  final value = seconds ?? log.actualSeconds;
+  if (value <= 0) return;
+  values[log.categoryId] = (values[log.categoryId] ?? 0) + value;
 }
 
 List<({String categoryId, int seconds})> _sortedCategorySeconds(

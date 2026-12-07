@@ -59,12 +59,13 @@ double categoryIndent(int depth) => 18.0 * depth.clamp(0, 3);
   var logCount = 0;
   final secondsByCategory = <String, int>{};
   for (final log in logs) {
-    if (!DateUtils.isSameDay(log.startedAt, date)) continue;
+    final seconds = log.secondsOnDay(date);
+    if (seconds <= 0) continue;
     logCount++;
     secondsByCategory.update(
       log.categoryId,
-      (seconds) => seconds + log.actualSeconds,
-      ifAbsent: () => log.actualSeconds,
+      (total) => total + seconds,
+      ifAbsent: () => seconds,
     );
   }
   return (logCount: logCount, secondsByCategory: secondsByCategory);

@@ -242,12 +242,10 @@ class AppController extends ChangeNotifier {
 
   /// Focus seconds logged on [day] (takes a local date).
   int focusSecondsOn(DateTime day) {
-    final key = DailyPlan.dayKey(day.toLocal());
     var total = 0;
     for (final log in _logs) {
       if (log.kind != LogKind.focus) continue;
-      if (DailyPlan.dayKey(log.startedAt.toLocal()) != key) continue;
-      total += log.actualSeconds;
+      total += log.secondsOnDay(day);
     }
     return total;
   }
@@ -266,9 +264,7 @@ class AppController extends ChangeNotifier {
     var total = 0;
     for (final log in _logs) {
       if (log.kind != LogKind.focus) continue;
-      final at = log.startedAt.toLocal();
-      if (at.isBefore(start) || !at.isBefore(end)) continue;
-      total += log.actualSeconds;
+      total += log.secondsInRange(start, end);
     }
     return total;
   }
@@ -943,20 +939,19 @@ class AppController extends ChangeNotifier {
         _sessionStartedAt != null &&
         (phase == TimerPhase.running || recordIntervals)) {
       final now = DateTime.now();
-      _insertLog(
-        TimeLog(
-          id: _newId(),
-          categoryId: selectedCategoryId!,
-          startedAt: _sessionStartedAt!,
-          endedAt: now,
-          plannedSeconds: currentPhaseSeconds,
-          actualSeconds: actual,
-          status: countUp ? LogStatus.completed : LogStatus.interrupted,
-          kind: isBreak ? LogKind.interval : LogKind.focus,
-          note: countUp ? '正计时' : _breakLogNote(phase),
-        ),
+      final log = TimeLog(
+        id: _newId(),
+        categoryId: selectedCategoryId!,
+        startedAt: _sessionStartedAt!,
+        endedAt: now,
+        plannedSeconds: currentPhaseSeconds,
+        actualSeconds: actual,
+        status: countUp ? LogStatus.completed : LogStatus.interrupted,
+        kind: isBreak ? LogKind.interval : LogKind.focus,
+        note: countUp ? '正计时' : _breakLogNote(phase),
       );
-      _syncPlanCompletions(_sessionStartedAt!);
+      _insertLog(log);
+      _syncPlanCompletionsFor(log);
     }
     _resetTimer();
     unawaited(_platform?.cancelTimer());
@@ -1090,19 +1085,18 @@ class AppController extends ChangeNotifier {
     }
     final now = DateTime.now();
     final startedAt = now.subtract(Duration(minutes: minutes));
-    _insertLog(
-      TimeLog(
-        id: _newId(),
-        categoryId: categoryId,
-        startedAt: startedAt,
-        endedAt: now,
-        plannedSeconds: minutes * 60,
-        actualSeconds: minutes * 60,
-        status: LogStatus.manuallyAdded,
-        note: note?.trim().isEmpty == true ? null : note?.trim(),
-      ),
+    final log = TimeLog(
+      id: _newId(),
+      categoryId: categoryId,
+      startedAt: startedAt,
+      endedAt: now,
+      plannedSeconds: minutes * 60,
+      actualSeconds: minutes * 60,
+      status: LogStatus.manuallyAdded,
+      note: note?.trim().isEmpty == true ? null : note?.trim(),
     );
-    _syncPlanCompletions(startedAt);
+    _insertLog(log);
+    _syncPlanCompletionsFor(log);
     notifyListeners();
     _schedulePersist();
   }
@@ -1129,7 +1123,7 @@ class AppController extends ChangeNotifier {
     if (_trash.length > maxTrashSize) {
       _trash.removeRange(maxTrashSize, _trash.length);
     }
-    _syncPlanCompletions(log.startedAt);
+    _syncPlanCompletionsFor(log);
     notifyListeners();
     _schedulePersist();
   }
@@ -1149,7 +1143,7 @@ class AppController extends ChangeNotifier {
     }
     _trash.removeAt(index);
     _insertLog(log);
-    _syncPlanCompletions(log.startedAt);
+    _syncPlanCompletionsFor(log);
     notifyListeners();
     _schedulePersist();
   }
@@ -1215,10 +1209,9 @@ class AppController extends ChangeNotifier {
             (log) =>
                 log.categoryId == plan.categoryId &&
                 log.kind == LogKind.focus &&
-                !log.id.startsWith('plan:') &&
-                DailyPlan.dayKey(log.startedAt) == dayKey,
+                !log.id.startsWith('plan:'),
           )
-          .fold<int>(0, (total, log) => total + log.actualSeconds);
+          .fold<int>(0, (total, log) => total + log.secondsOnDay(date));
       final planned = plan.plannedMinutes * 60;
       // Only top up what the real sessions did not already cover, otherwise
       // ticking a plan inflates today's focus time by the whole target.
@@ -1680,12 +1673,13 @@ class AppController extends ChangeNotifier {
   bool _syncPlanCompletions(DateTime date) {
     final secondsByCategory = <String, int>{};
     for (final log in _logs) {
-      if (DailyPlan.dayKey(log.startedAt) != DailyPlan.dayKey(date)) continue;
       if (log.kind == LogKind.interval) continue;
+      final seconds = log.secondsOnDay(date);
+      if (seconds <= 0) continue;
       secondsByCategory.update(
         log.categoryId,
-        (seconds) => seconds + log.actualSeconds,
-        ifAbsent: () => log.actualSeconds,
+        (total) => total + seconds,
+        ifAbsent: () => seconds,
       );
     }
     var changed = false;
@@ -1697,6 +1691,16 @@ class AppController extends ChangeNotifier {
       if (plan.isCompletedOn(date) == completed) continue;
       _plans[index] = plan.withCompletion(date, completed);
       changed = true;
+    }
+    return changed;
+  }
+
+  /// Re-checks every day [log] touches, so a session running past midnight
+  /// updates both days it lands on.
+  bool _syncPlanCompletionsFor(TimeLog log) {
+    var changed = false;
+    for (final day in log.spannedDays) {
+      if (_syncPlanCompletions(day)) changed = true;
     }
     return changed;
   }
