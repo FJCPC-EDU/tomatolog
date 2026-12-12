@@ -20,6 +20,8 @@ class DesktopPlatformService extends AppPlatformService {
   static final compact = ValueNotifier<bool>(false);
   static final status = ValueNotifier<String?>(null);
   static Rect? _previousBounds;
+  static bool _wasMaximized = false;
+  static bool _changingWindow = false;
 
   static Future<void> initialize() async {
     await windowManager.ensureInitialized();
@@ -37,17 +39,30 @@ class DesktopPlatformService extends AppPlatformService {
   }
 
   static Future<void> toggleCompact() async {
-    final next = !compact.value;
-    if (next) _previousBounds = await windowManager.getBounds();
-    await windowManager.setMinimumSize(
-      next ? const Size(320, 220) : const Size(720, 600),
-    );
-    await windowManager.setAlwaysOnTop(next);
-    compact.value = next;
-    if (next) {
-      await windowManager.setSize(const Size(360, 260));
-    } else if (_previousBounds case final bounds?) {
-      await windowManager.setBounds(bounds);
+    if (_changingWindow) return;
+    _changingWindow = true;
+    try {
+      final next = !compact.value;
+      if (next) {
+        _wasMaximized = await windowManager.isMaximized();
+        if (_wasMaximized) await windowManager.unmaximize();
+        _previousBounds = await windowManager.getBounds();
+      }
+      await windowManager.setMinimumSize(
+        next ? const Size(320, 220) : const Size(720, 600),
+      );
+      await windowManager.setAlwaysOnTop(next);
+      if (next) {
+        await windowManager.setSize(const Size(360, 260));
+      } else if (_previousBounds case final bounds?) {
+        await windowManager.setBounds(bounds);
+        if (_wasMaximized) await windowManager.maximize();
+      }
+      compact.value = next;
+    } on Object catch (_) {
+      status.value = '窗口切换失败，请使用主窗口计时。';
+    } finally {
+      _changingWindow = false;
     }
   }
 

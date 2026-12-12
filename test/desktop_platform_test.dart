@@ -39,6 +39,38 @@ void main() {
     );
     expect(DesktopPlatformService.status.value, isNotNull);
   });
+  test('compact window is topmost and restores its previous bounds', () async {
+    const channel = MethodChannel('window_manager');
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          if (call.method == 'isMaximized') return true;
+          if (call.method == 'getBounds') {
+            return {'x': 40.0, 'y': 60.0, 'width': 1180.0, 'height': 800.0};
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+    await DesktopPlatformService.toggleCompact();
+    expect(DesktopPlatformService.compact.value, isTrue);
+    expect(calls.last.arguments['width'], 360.0);
+    await DesktopPlatformService.toggleCompact();
+    expect(DesktopPlatformService.compact.value, isFalse);
+    final restoredBounds = calls.lastWhere((c) => c.method == 'setBounds');
+    expect(restoredBounds.arguments['width'], 1180.0);
+    expect(restoredBounds.arguments['x'], 40.0);
+    expect(calls.any((c) => c.method == 'maximize'), isTrue);
+    expect(
+      calls
+          .where((c) => c.method == 'setAlwaysOnTop')
+          .map((c) => c.arguments['isAlwaysOnTop']),
+      [true, false],
+    );
+  });
   for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
     testWidgets('$platform desktop navigation shortcuts and background timer', (
       tester,

@@ -87,7 +87,7 @@ void main() {
     expect(files, hasLength(1));
     expect(files.single.name, 'backup 2026.json');
     expect(files.single.size, 42);
-    expect(files.single.modifiedAt, DateTime(2026, 7, 1, 16));
+    expect(files.single.modifiedAt?.toUtc(), DateTime.utc(2026, 7, 1, 8));
     await client.delete([...client.backupsPath, files.single.name]);
 
     expect(
@@ -119,7 +119,7 @@ void main() {
     final remote = await client.getFile(path);
     expect(utf8.decode(remote.bytes), '{"ok":true}');
     expect(remote.etag, '"remote-v2"');
-    expect(remote.modifiedAt, DateTime(2026, 7, 1, 16));
+    expect(remote.modifiedAt?.toUtc(), DateTime.utc(2026, 7, 1, 8));
 
     await client.put(path, utf8.encode('{"ok":true}'), ifMatch: remote.etag);
     await client.put(path, utf8.encode('{"ok":true}'), ifNoneMatch: '*');
