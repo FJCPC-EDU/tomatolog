@@ -221,6 +221,16 @@ void main() {
       await manager.deleteBackup(backup);
       expect(manager.backups, isEmpty);
 
+      const otherOrigin = 'https://example.invalid/dav/';
+      await expectLater(
+        manager.testConnection(url: otherOrigin, user: 'tomato'),
+        throwsFormatException,
+      );
+      await expectLater(
+        manager.saveConnection(url: otherOrigin, user: 'tomato'),
+        throwsFormatException,
+      );
+      expect(preferences.getString('webdav_sync_base'), isNotNull);
       await manager.saveConnection(
         url: 'http://127.0.0.1:${server.port}/other/',
         user: 'tomato',

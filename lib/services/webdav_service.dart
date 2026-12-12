@@ -120,7 +120,7 @@ class WebDavClient {
           .openUrl(method, _uri(path))
           .timeout(_timeout);
       request.headers.set(HttpHeaders.authorizationHeader, _authorization);
-      request.headers.set(HttpHeaders.userAgentHeader, 'tomatolog/0.0.6');
+      request.headers.set(HttpHeaders.userAgentHeader, 'tomatolog');
       headers.forEach(request.headers.set);
       if (body != null) {
         request.contentLength = body.length;

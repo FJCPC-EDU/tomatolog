@@ -55,6 +55,25 @@ void main() {
     controller.dispose();
   });
 
+  test('a failed goal reminder can be retried', () async {
+    final controller = AppController(MemoryAppStorage(), AppPlatformService());
+    addTearDown(controller.dispose);
+    await controller.load();
+    controller.setWeeklyGoalMinutes(AppController.weeklyGoalMinMinutes);
+    controller.addManualLog(categoryId: 'work', minutes: 90);
+    var attempts = 0;
+    messenger.setMockMethodCallHandler(_channel, (call) async {
+      if (call.method == 'showGoalReminder' && ++attempts == 1) {
+        throw PlatformException(code: 'reminder_failed');
+      }
+      return null;
+    });
+    await controller.setGoalReminderEnabled(true);
+    await controller.checkGoalReminder(force: true);
+    await controller.checkGoalReminder(force: true);
+    expect(attempts, 2);
+  });
+
   test('goal reminder fires once per week even when forced', () async {
     final controller = AppController(MemoryAppStorage(), AppPlatformService());
     await controller.load();
@@ -63,7 +82,10 @@ void main() {
     calls.clear();
 
     // Turning the reminder on checks the goal right away.
-    await controller.setGoalReminderEnabled(true);
+    await Future.wait([
+      controller.setGoalReminderEnabled(true),
+      controller.checkGoalReminder(force: true),
+    ]);
     expect(
       calls.where((call) => call.method == 'showGoalReminder'),
       hasLength(1),

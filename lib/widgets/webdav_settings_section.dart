@@ -377,7 +377,9 @@ class _WebDavSettingsSectionState extends State<WebDavSettingsSection> {
                     enableSuggestions: false,
                     decoration: InputDecoration(
                       labelText: '密码',
-                      hintText: widget.hasSavedPassword ? '留空则使用已保存密码' : null,
+                      hintText: widget.hasSavedPassword
+                          ? '同一服务器留空可用已保存密码'
+                          : null,
                       prefixIcon: const Icon(Icons.lock_outline_rounded),
                       suffixIcon: IconButton(
                         tooltip: obscurePassword ? '显示密码' : '隐藏密码',

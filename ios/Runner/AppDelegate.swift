@@ -67,8 +67,15 @@ import UserNotifications
         title: (arguments?["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "番茄日志",
         body: arguments?["body"] as? String ?? "",
         delay: nil
-      )
-      result(nil)
+      ) { error in
+        DispatchQueue.main.async {
+          if let error {
+            result(FlutterError(code: "reminder_failed", message: error.localizedDescription, details: nil))
+          } else {
+            result(nil)
+          }
+        }
+      }
     case "showTimer":
       guard let arguments = call.arguments as? [String: Any] else {
         result(FlutterError(code: "invalid_timer", message: "计时参数无效", details: nil))
@@ -479,14 +486,14 @@ import UserNotifications
 
   private func addNotification(
     identifier: String, title: String, body: String, delay: TimeInterval?, announce: Bool = true,
-    paused: Bool = false, timer: [String: Any]? = nil
+    paused: Bool = false, timer: [String: Any]? = nil, completion: ((Error?) -> Void)? = nil
   ) {
     let content = UNMutableNotificationContent()
     content.title = title
     content.body = body
     content.sound = announce ? .default : nil
-    content.categoryIdentifier = paused ? "TIMER_PAUSED" : "TIMER"
     if let timer {
+      content.categoryIdentifier = paused ? "TIMER_PAUSED" : "TIMER"
       content.userInfo["sessionId"] = timer["sessionId"]
       content.userInfo["revision"] = timer["revision"]
     }
@@ -498,7 +505,8 @@ import UserNotifications
       UNTimeIntervalNotificationTrigger(timeInterval: max(0.001, $0), repeats: false)
     }
     UNUserNotificationCenter.current().add(
-      UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
+      UNNotificationRequest(identifier: identifier, content: content, trigger: trigger),
+      completionHandler: completion
     )
   }
 
@@ -559,6 +567,12 @@ import UserNotifications
       let action: String?
       switch response.actionIdentifier {
       case "STOP_TIMER":
+        let info = response.notification.request.content.userInfo
+        guard let current = UserDefaults.standard.dictionary(forKey: self.timerStateKey),
+          let sessionId = current["sessionId"] as? String,
+          info["sessionId"] as? String == sessionId,
+          self.integer(info["revision"], fallback: -1) == self.integer(current["revision"], fallback: 0)
+        else { completionHandler(); return }
         action = "stopTimer"
       case UNNotificationDefaultActionIdentifier
         where response.notification.request.identifier.hasPrefix(self.notificationPrefix):

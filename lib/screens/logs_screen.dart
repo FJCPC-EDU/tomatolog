@@ -346,7 +346,7 @@ class _LogsScreenState extends State<LogsScreen> {
     final now = DateTime.now();
     final prefix = DateUtils.isSameDay(date, now)
         ? '今天 · '
-        : DateUtils.isSameDay(date, now.subtract(const Duration(days: 1)))
+        : DateUtils.isSameDay(date, DateUtils.addDaysToDate(now, -1))
         ? '昨天 · '
         : '';
     return '$prefix${date.year}年${date.month}月${date.day}日';

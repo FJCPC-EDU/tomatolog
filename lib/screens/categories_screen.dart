@@ -244,7 +244,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     FocusCategory? existing,
     String? initialParentId,
   ]) async {
-    final nameController = TextEditingController(text: existing?.name);
+    var name = existing?.name ?? '';
     final initialParent = controller.categoryById(
       existing?.parentId ?? initialParentId ?? '',
     );
@@ -299,8 +299,9 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                   onChanged: (value) => setDialogState(() => parentId = value),
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: nameController,
+                TextFormField(
+                  initialValue: name,
+                  onChanged: (value) => name = value,
                   maxLength: AppController.maxCategoryNameLength,
                   decoration: const InputDecoration(labelText: '分类名称'),
                 ),
@@ -349,7 +350,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             ),
             FilledButton(
               onPressed: () {
-                if (nameController.text.trim().isEmpty) {
+                if (name.trim().isEmpty) {
                   ScaffoldMessenger.of(
                     context,
                   ).showSnackBar(const SnackBar(content: Text('请输入分类名称')));
@@ -367,7 +368,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     if (shouldSave == true) {
       if (existing == null) {
         controller.addCategory(
-          name: nameController.text,
+          name: name,
           colorValue: colorValue,
           iconKey: iconKey,
           parentId: parentId,
@@ -375,14 +376,13 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       } else {
         controller.updateCategory(
           existing,
-          name: nameController.text,
+          name: name,
           colorValue: colorValue,
           iconKey: iconKey,
           parentId: parentId,
         );
       }
     }
-    nameController.dispose();
   }
 
   Future<int?> _pickCustomColor(BuildContext context, int initialColor) {

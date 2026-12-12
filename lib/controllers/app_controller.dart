@@ -153,6 +153,7 @@ class AppController extends ChangeNotifier {
   int _weeklyGoalMinutes = 600;
   bool _goalReminderEnabled = false;
   String? _lastGoalReminderWeek;
+  bool _sendingGoalReminder = false;
   bool _appInForeground = true;
   bool _disposed = false;
   bool _loaded = false;
@@ -255,12 +256,8 @@ class AppController extends ChangeNotifier {
   /// Focus seconds inside the Monday-based week that contains [anchor].
   int focusSecondsInWeek(DateTime anchor) {
     final local = anchor.toLocal();
-    final start = DateTime(
-      local.year,
-      local.month,
-      local.day,
-    ).subtract(Duration(days: local.weekday - 1));
-    final end = start.add(const Duration(days: 7));
+    final start = _monday(local);
+    final end = DateTime(start.year, start.month, start.day + 7);
     var total = 0;
     for (final log in _logs) {
       if (log.kind != LogKind.focus) continue;
@@ -271,8 +268,13 @@ class AppController extends ChangeNotifier {
 
   int get weekFocusSeconds => focusSecondsInWeek(DateTime.now());
 
-  int get lastWeekFocusSeconds =>
-      focusSecondsInWeek(DateTime.now().subtract(const Duration(days: 7)));
+  static DateTime _monday(DateTime day) =>
+      DateTime(day.year, day.month, day.day - day.weekday + 1);
+
+  int get lastWeekFocusSeconds {
+    final now = DateTime.now();
+    return focusSecondsInWeek(DateTime(now.year, now.month, now.day - 7));
+  }
 
   double get dailyGoalProgress =>
       _goalRatio(todayFocusSeconds, _dailyGoalMinutes);
@@ -289,11 +291,13 @@ class AppController extends ChangeNotifier {
   /// Consecutive days ending today (or yesterday when today is still empty).
   int get currentStreakDays {
     var day = DateTime.now();
-    if (focusSecondsOn(day) == 0) day = day.subtract(const Duration(days: 1));
+    if (focusSecondsOn(day) == 0) {
+      day = DateTime(day.year, day.month, day.day - 1);
+    }
     var streak = 0;
     while (focusSecondsOn(day) > 0) {
       streak += 1;
-      day = day.subtract(const Duration(days: 1));
+      day = DateTime(day.year, day.month, day.day - 1);
       if (streak > 4000) break;
     }
     return streak;
@@ -304,25 +308,31 @@ class AppController extends ChangeNotifier {
     final platform = _platform;
     if (platform == null || !_loaded || !_goalReminderEnabled) return;
     final now = DateTime.now();
-    final weekStart = now.subtract(Duration(days: now.weekday - 1));
+    final weekStart = _monday(now);
     final key = DailyPlan.dayKey(weekStart);
     // Once per week, whatever the caller asks for; force only skips the
     // "wait until Sunday" gate below.
-    if (_lastGoalReminderWeek == key) return;
+    if (_sendingGoalReminder || _lastGoalReminderWeek == key) return;
     final goal = _weeklyGoalMinutes * 60;
     if (goal <= 0) return;
-    final seconds = weekFocusSeconds;
+    final seconds = focusSecondsInWeek(now);
     final reached = seconds >= goal;
     if (!reached && !force && now.weekday != DateTime.sunday) return;
     final percent = (seconds * 100 / goal).round();
     final body = reached
         ? '本周已专注 ${_durationLabel(seconds)}，达成目标的 $percent%。'
         : '本周专注 ${_durationLabel(seconds)}，达成 $percent%，还差 '
-              '${_durationLabel(goal - seconds)}，今天是本周最后一天。';
-    await platform.showGoalReminder(
-      title: reached ? '周目标已达成' : '周目标冲刺',
-      body: body,
-    );
+              '${_durationLabel(goal - seconds)}。';
+    _sendingGoalReminder = true;
+    try {
+      final sent = await platform.showGoalReminder(
+        title: reached ? '周目标已达成' : '周目标冲刺',
+        body: body,
+      );
+      if (!sent || _disposed) return;
+    } finally {
+      _sendingGoalReminder = false;
+    }
     // Recorded only after the notification really went out, otherwise a failed
     // send burns this week's single reminder slot.
     _lastGoalReminderWeek = key;

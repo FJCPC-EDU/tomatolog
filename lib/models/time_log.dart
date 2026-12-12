@@ -66,16 +66,21 @@ class TimeLog {
     final lo = from.isAfter(start) ? from : start;
     final hi = to.isBefore(end) ? to : end;
     if (!hi.isAfter(lo)) return 0;
-    final share =
-        hi.difference(lo).inMilliseconds / to.difference(from).inMilliseconds;
-    return (actualSeconds * share).round();
+    // Adjacent windows must use the same rounded value at their shared edge.
+    final span = to.difference(from).inMicroseconds;
+    int cumulative(DateTime edge) =>
+        (edge.difference(from).inMicroseconds / span * actualSeconds).round();
+    return cumulative(hi) - cumulative(lo);
   }
 
   /// Seconds inside the local calendar day that contains [day].
   int secondsOnDay(DateTime day) {
     final local = day.toLocal();
     final start = DateTime(local.year, local.month, local.day);
-    return secondsInRange(start, start.add(const Duration(days: 1)));
+    return secondsInRange(
+      start,
+      DateTime(local.year, local.month, local.day + 1),
+    );
   }
 
   /// Local days this session touches, oldest first; always its start day.
@@ -84,10 +89,10 @@ class TimeLog {
     final to = endedAt.toLocal();
     final days = <DateTime>[];
     var cursor = DateTime(from.year, from.month, from.day);
-    final last = DateTime(to.year, to.month, to.day);
+    if (!to.isAfter(from)) return [cursor];
     // A stopped session is capped at 24h, so this normally yields one or two
     // days; the guard only keeps a hand-edited range from looping forever.
-    while (!cursor.isAfter(last) && days.length < 400) {
+    while (cursor.isBefore(to) && days.length < 400) {
       days.add(cursor);
       cursor = DateTime(cursor.year, cursor.month, cursor.day + 1);
     }

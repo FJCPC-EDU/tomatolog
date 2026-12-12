@@ -97,10 +97,22 @@ class AppPlatformService {
 
   Future<void> showToast(String message) => _invoke<void>('showToast', message);
 
-  Future<void> showGoalReminder({
+  Future<bool> showGoalReminder({
     required String title,
     required String body,
-  }) => _invoke<void>('showGoalReminder', {'title': title, 'body': body});
+  }) async {
+    try {
+      await _channel.invokeMethod<void>('showGoalReminder', {
+        'title': title,
+        'body': body,
+      });
+      return true;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
 
   Future<int?> getSystemAccentColor() => _invoke<int>('getSystemAccentColor');
 

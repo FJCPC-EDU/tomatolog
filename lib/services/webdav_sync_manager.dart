@@ -128,9 +128,7 @@ class WebDavSyncManager extends ChangeNotifier {
       username: normalizedUser,
       password: password ?? '',
     ).close();
-    if ((password == null || password.isEmpty) && !hasSavedPassword) {
-      throw const FormatException('请输入 WebDAV 密码');
-    }
+    _checkCredentials(normalizedUrl, password);
     final endpointChanged =
         normalizedUrl != serverUrl || normalizedUser != username;
     if (password != null && password.isNotEmpty) {
@@ -152,14 +150,25 @@ class WebDavSyncManager extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _checkCredentials(String url, String? secret) {
+    if (secret != null && secret.isNotEmpty) return;
+    if (!hasSavedPassword ||
+        serverUrl.isEmpty ||
+        Uri.parse(url).origin != Uri.parse(serverUrl).origin) {
+      throw const FormatException('请为该服务器输入 WebDAV 密码');
+    }
+  }
+
   Future<void> testConnection({
     required String url,
     required String user,
     String? password,
   }) async {
+    final normalizedUrl = _normalizeUrl(url);
+    _checkCredentials(normalizedUrl, password);
     final secret = await _passwordFor(password);
     final client = WebDavClient(
-      baseUrl: Uri.parse(_normalizeUrl(url)),
+      baseUrl: Uri.parse(normalizedUrl),
       username: user.trim(),
       password: secret,
     );

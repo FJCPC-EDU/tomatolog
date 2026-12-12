@@ -500,7 +500,11 @@ Future<void> showPlanDialog(
                     minutes <= 0 ||
                     minutes > AppController.maxMinutes) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('请输入 1–1440 分钟的每日目标')),
+                    SnackBar(
+                      content: Text(
+                        invalidDates ? '结束日期需与开始日期相同或更晚' : '请输入 1–1440 分钟的每日目标',
+                      ),
+                    ),
                   );
                   return;
                 }
