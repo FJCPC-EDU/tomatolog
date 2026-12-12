@@ -506,7 +506,7 @@ import UserNotifications
     }
     UNUserNotificationCenter.current().add(
       UNNotificationRequest(identifier: identifier, content: content, trigger: trigger),
-      completionHandler: completion
+      withCompletionHandler: completion
     )
   }
 
