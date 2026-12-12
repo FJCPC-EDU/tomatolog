@@ -4,8 +4,9 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../controllers/app_controller.dart';
+import '../services/app_clock.dart';
 import '../models/time_log.dart';
-import '../services/app_platform_service.dart';
+import '../services/desktop_platform_service.dart';
 import '../services/log_csv.dart';
 import '../ui/ui_helpers.dart';
 
@@ -343,7 +344,7 @@ class _LogsScreenState extends State<LogsScreen> {
   }
 
   String _dayLabel(DateTime date) {
-    final now = DateTime.now();
+    final now = appNow();
     final prefix = DateUtils.isSameDay(date, now)
         ? '今天 · '
         : DateUtils.isSameDay(date, DateUtils.addDaysToDate(now, -1))
@@ -358,8 +359,8 @@ class _LogsScreenState extends State<LogsScreen> {
       final category = controller.categoryById(log.categoryId);
       return category == null ? '未知分类' : controller.categoryPath(category);
     });
-    final now = DateTime.now();
-    final exported = await AppPlatformService().exportBackupFile(
+    final now = appNow();
+    final exported = await createAppPlatformService().exportBackupFile(
       fileName:
           'tomatolog-${now.year}${twoDigits(now.month)}${twoDigits(now.day)}.csv',
       bytes: Uint8List.fromList(utf8.encode(csv)),

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../controllers/app_controller.dart';
+import '../services/app_clock.dart';
 import '../models/daily_plan.dart';
 import '../models/time_log.dart';
 import '../ui/ui_helpers.dart';
@@ -21,7 +22,7 @@ class InsightsScreen extends StatefulWidget {
 }
 
 class _InsightsScreenState extends State<InsightsScreen> {
-  DateTime _selectedDate = DateUtils.dateOnly(DateTime.now());
+  DateTime _selectedDate = DateUtils.dateOnly(appNow());
   late DateTime _displayedMonth = DateTime(
     _selectedDate.year,
     _selectedDate.month,
@@ -343,7 +344,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                     style: TextButton.styleFrom(
                       minimumSize: const Size(48, 48),
                     ),
-                    onPressed: () => _selectDate(DateTime.now()),
+                    onPressed: () => _selectDate(appNow()),
                     child: const Text('今天'),
                   ),
                 ],
@@ -399,7 +400,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
   ) {
     final theme = Theme.of(context);
     final selected = DateUtils.isSameDay(date, _selectedDate);
-    final today = DateUtils.isSameDay(date, DateTime.now());
+    final today = DateUtils.isSameDay(date, appNow());
     final dayKey = DailyPlan.dayKey(date);
     return Semantics(
       key: ValueKey('insights-day-$dayKey'),

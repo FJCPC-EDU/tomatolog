@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../controllers/app_controller.dart';
+import '../services/app_clock.dart';
 import '../models/daily_plan.dart';
 import '../models/focus_category.dart';
 import '../ui/ui_helpers.dart';
@@ -15,7 +16,7 @@ class TodayScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final now = DateTime.now();
+    final now = appNow();
     final (:logCount, :secondsByCategory) = dailyFocusTotals(
       controller.logs,
       now,

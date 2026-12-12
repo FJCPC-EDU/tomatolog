@@ -7,6 +7,8 @@ import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 
 import '../controllers/app_controller.dart';
 import '../services/webdav_sync_manager.dart';
+import '../services/platform_capabilities.dart';
+import '../services/desktop_platform_service.dart';
 import '../ui/ui_helpers.dart';
 import '../widgets/webdav_settings_section.dart';
 
@@ -307,6 +309,26 @@ class _SettingsScreenState extends State<SettingsScreen>
               ],
             ],
           ),
+          if (PlatformCapabilities.current.desktop ||
+              defaultTargetPlatform == TargetPlatform.iOS)
+            Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.devices),
+                    title: const Text('平台能力'),
+                    subtitle: Text(PlatformCapabilities.current.explanation),
+                  ),
+                  if (PlatformCapabilities.current.desktop)
+                    ListTile(
+                      title: const Text('测试桌面声音与通知'),
+                      trailing: const Icon(Icons.notifications_active_outlined),
+                      onTap: () => DesktopPlatformService()
+                          .showCompletionNotificationTest(),
+                    ),
+                ],
+              ),
+            ),
           if (defaultTargetPlatform == TargetPlatform.android ||
               defaultTargetPlatform == TargetPlatform.iOS) ...[
             const _SectionHeader(

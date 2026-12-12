@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 
 import '../controllers/app_controller.dart';
 import '../widgets/landscape_timer_mode.dart';
+import '../widgets/desktop_workspace.dart';
+import '../services/platform_capabilities.dart';
 import 'categories_screen.dart';
 import 'insights_screen.dart';
 import 'logs_screen.dart';
@@ -196,38 +198,42 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     ),
                   ],
                 ),
-                bottomNavigationBar: NavigationBar(
-                  selectedIndex: _index,
-                  onDestinationSelected: (index) =>
-                      setState(() => _index = index),
-                  destinations: const [
-                    NavigationDestination(
-                      icon: Icon(Icons.today_outlined),
-                      selectedIcon: Icon(Icons.today_rounded),
-                      label: '今天',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.receipt_long_outlined),
-                      selectedIcon: Icon(Icons.receipt_long_rounded),
-                      label: '日志',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.timer_outlined),
-                      selectedIcon: Icon(Icons.timer_rounded),
-                      label: '计时',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.insights_outlined),
-                      selectedIcon: Icon(Icons.insights_rounded),
-                      label: '统计',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.category_outlined),
-                      selectedIcon: Icon(Icons.category_rounded),
-                      label: '分类',
-                    ),
-                  ],
-                ),
+                bottomNavigationBar:
+                    PlatformCapabilities.current.desktop &&
+                        MediaQuery.sizeOf(context).width >= 900
+                    ? null
+                    : NavigationBar(
+                        selectedIndex: _index,
+                        onDestinationSelected: (index) =>
+                            setState(() => _index = index),
+                        destinations: const [
+                          NavigationDestination(
+                            icon: Icon(Icons.today_outlined),
+                            selectedIcon: Icon(Icons.today_rounded),
+                            label: '今天',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.receipt_long_outlined),
+                            selectedIcon: Icon(Icons.receipt_long_rounded),
+                            label: '日志',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.timer_outlined),
+                            selectedIcon: Icon(Icons.timer_rounded),
+                            label: '计时',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.insights_outlined),
+                            selectedIcon: Icon(Icons.insights_rounded),
+                            label: '统计',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.category_outlined),
+                            selectedIcon: Icon(Icons.category_rounded),
+                            label: '分类',
+                          ),
+                        ],
+                      ),
               ),
               if (_showNotificationGuide)
                 Positioned.fill(
@@ -312,6 +318,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             ],
           ),
         );
+        if (PlatformCapabilities.current.desktop) {
+          return DesktopWorkspace(
+            controller: widget.controller,
+            index: _index,
+            onSelect: (index) => setState(() => _index = index),
+            child: content,
+          );
+        }
         return LandscapeTimerMode(
           controller: widget.controller,
           child: content,

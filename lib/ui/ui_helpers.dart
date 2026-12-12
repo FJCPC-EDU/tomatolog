@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../services/app_clock.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../models/focus_category.dart';
@@ -71,7 +73,7 @@ double categoryIndent(int depth) => 18.0 * depth.clamp(0, 3);
   return (logCount: logCount, secondsByCategory: secondsByCategory);
 }
 
-DateTime lastCalendarDate() => DateTime(DateTime.now().year + 5, 12, 31);
+DateTime lastCalendarDate() => DateTime(appNow().year + 5, 12, 31);
 
 String twoDigits(int value) => value.toString().padLeft(2, '0');
 

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../controllers/app_controller.dart';
+import '../services/app_clock.dart';
 import '../models/focus_category.dart';
 import '../ui/ui_helpers.dart';
 
@@ -116,7 +117,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final totals = dailyFocusTotals(controller.logs, DateTime.now());
+    final totals = dailyFocusTotals(controller.logs, appNow());
     final active = controller.activeCategories;
     final archived = controller.archivedCategories;
     final categoriesById = {

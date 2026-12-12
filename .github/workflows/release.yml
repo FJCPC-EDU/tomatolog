@@ -1,4 +1,4 @@
-name: Release Android and iOS
+name: Release Android iOS Windows macOS
 
 on:
   push:
@@ -13,6 +13,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.44.8
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
   android:
     runs-on: ubuntu-latest
     steps:
@@ -87,8 +99,43 @@ jobs:
           name: ios-release
           path: tomatolog-*.ipa
 
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.44.8
+          cache: true
+      - name: Build Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          flutter pub get
+          flutter build windows --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = ((Select-String '^version:' pubspec.yaml).Line -split '\s+')[1].Split('+')[0]
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "tomatolog-v$version-windows-x64.zip"
+      - name: Build macOS unsigned
+        if: runner.os == 'macOS'
+        run: |
+          flutter pub get
+          flutter build macos --release --config-only
+          xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner -configuration Release -derivedDataPath build/macos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          version="$(awk '/^version:/{print $2}' pubspec.yaml)"
+          version="${version%%+*}"
+          ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/tomatolog.app "tomatolog-v$version-macos-unsigned.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ runner.os }}-release
+          path: tomatolog-*.zip
+
   release:
-    needs: [android, ios]
+    needs: [validate, android, ios, desktop]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -107,11 +154,11 @@ jobs:
           tag="v${version%%+*}"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" release/* --clobber
-            gh release edit "$tag" --latest
+            gh release edit "$tag" --notes-file "release_notes_$tag.md" --latest
           else
             gh release create "$tag" release/* \
               --target "$GITHUB_SHA" \
               --title "$tag" \
-              --generate-notes \
+              --notes-file "release_notes_$tag.md" \
               --latest
           fi

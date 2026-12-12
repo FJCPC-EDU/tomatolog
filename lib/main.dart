@@ -6,14 +6,21 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'controllers/app_controller.dart';
 import 'screens/home_shell.dart';
 import 'screens/timer_screen.dart';
-import 'services/app_platform_service.dart';
+import 'services/desktop_platform_service.dart';
+import 'services/platform_capabilities.dart';
 import 'services/app_storage.dart';
 import 'services/webdav_sync_manager.dart';
 
 Future<void> main() async {
   final binding = WidgetsFlutterBinding.ensureInitialized();
-  final platform = AppPlatformService();
-  final webDav = WebDavSyncManager();
+  if (PlatformCapabilities.current.desktop) {
+    await DesktopPlatformService.initialize();
+  }
+  final platform = createAppPlatformService();
+  final webDav = WebDavSyncManager(
+    localBackupExporter: (name, bytes) =>
+        platform.exportBackupFile(fileName: name, bytes: bytes),
+  );
   final controller = AppController(
     SharedPreferencesAppStorage(),
     platform,

@@ -11,6 +11,8 @@ import '../models/focus_category.dart';
 import '../models/time_log.dart';
 import '../services/app_platform_service.dart';
 import '../services/app_storage.dart';
+import '../services/app_clock.dart';
+import '../services/platform_capabilities.dart';
 import '../services/sync_backup_models.dart';
 import '../services/webdav_sync_manager.dart';
 
@@ -251,7 +253,7 @@ class AppController extends ChangeNotifier {
     return total;
   }
 
-  int get todayFocusSeconds => focusSecondsOn(DateTime.now());
+  int get todayFocusSeconds => focusSecondsOn(appNow());
 
   /// Focus seconds inside the Monday-based week that contains [anchor].
   int focusSecondsInWeek(DateTime anchor) {
@@ -266,13 +268,13 @@ class AppController extends ChangeNotifier {
     return total;
   }
 
-  int get weekFocusSeconds => focusSecondsInWeek(DateTime.now());
+  int get weekFocusSeconds => focusSecondsInWeek(appNow());
 
   static DateTime _monday(DateTime day) =>
       DateTime(day.year, day.month, day.day - day.weekday + 1);
 
   int get lastWeekFocusSeconds {
-    final now = DateTime.now();
+    final now = appNow();
     return focusSecondsInWeek(DateTime(now.year, now.month, now.day - 7));
   }
 
@@ -290,7 +292,7 @@ class AppController extends ChangeNotifier {
 
   /// Consecutive days ending today (or yesterday when today is still empty).
   int get currentStreakDays {
-    var day = DateTime.now();
+    var day = appNow();
     if (focusSecondsOn(day) == 0) {
       day = DateTime(day.year, day.month, day.day - 1);
     }
@@ -307,7 +309,7 @@ class AppController extends ChangeNotifier {
   Future<void> checkGoalReminder({bool force = false}) async {
     final platform = _platform;
     if (platform == null || !_loaded || !_goalReminderEnabled) return;
-    final now = DateTime.now();
+    final now = appNow();
     final weekStart = _monday(now);
     final key = DailyPlan.dayKey(weekStart);
     // Once per week, whatever the caller asks for; force only skips the
@@ -402,7 +404,7 @@ class AppController extends ChangeNotifier {
     final startedAt = _sessionStartedAt;
     if (startedAt == null) return 0;
     final seconds =
-        ((_pausedAt ?? DateTime.now()).difference(startedAt) - _pausedDuration)
+        ((_pausedAt ?? appNow()).difference(startedAt) - _pausedDuration)
             .inSeconds;
     return seconds < 0 ? 0 : seconds;
   }
@@ -446,7 +448,7 @@ class AppController extends ChangeNotifier {
     _startTicker();
     _showTimerNotification();
     _checkGoalReminderQuietly();
-    if (_syncPlanCompletions(DateTime.now())) await _persist();
+    if (_syncPlanCompletions(appNow())) await _persist();
     await refreshSystemAccentColor();
     unawaited(_updateTodayPlanWidget());
     _scheduleMidnightRefresh();
@@ -612,9 +614,7 @@ class AppController extends ChangeNotifier {
     if (index == -1) return false;
     final plan = _plans[index];
     final category = categoryById(plan.categoryId);
-    if (!plan.occursOn(DateTime.now()) ||
-        category == null ||
-        category.isArchived) {
+    if (!plan.occursOn(appNow()) || category == null || category.isArchived) {
       return false;
     }
     _selectedCategoryId = plan.categoryId;
@@ -807,7 +807,7 @@ class AppController extends ChangeNotifier {
     _nativeCompletionPending = false;
     _timerSessionId = _newId();
     _lastNativeActionId = 0;
-    _beginTimerPhase(TimerPhase.running, DateTime.now());
+    _beginTimerPhase(TimerPhase.running, appNow());
 
     notifyListeners();
     _schedulePersist();
@@ -820,7 +820,7 @@ class AppController extends ChangeNotifier {
       _completeTimer();
       return;
     }
-    _setTimerPaused(!isPaused, DateTime.now());
+    _setTimerPaused(!isPaused, appNow());
     _startTicker();
     _showTimerNotification();
 
@@ -868,7 +868,7 @@ class AppController extends ChangeNotifier {
 
   Future<({List<Map<String, Object?>> actions, DateTime readUntil})>
   _getNativeTimerActions() async {
-    final requestedAt = DateTime.now();
+    final requestedAt = appNow();
     final batch = await _platform?.getTimerActionBatch();
     final actions = (batch?.actions ?? <Map<String, Object?>>[]).toList();
     actions.sort((a, b) => _nativeActionId(a).compareTo(_nativeActionId(b)));
@@ -948,7 +948,7 @@ class AppController extends ChangeNotifier {
         actual > 0 &&
         _sessionStartedAt != null &&
         (phase == TimerPhase.running || recordIntervals)) {
-      final now = DateTime.now();
+      final now = appNow();
       final log = TimeLog(
         id: _newId(),
         categoryId: selectedCategoryId!,
@@ -1093,7 +1093,7 @@ class AppController extends ChangeNotifier {
         minutes > maxMinutes) {
       return;
     }
-    final now = DateTime.now();
+    final now = appNow();
     final startedAt = now.subtract(Duration(minutes: minutes));
     final log = TimeLog(
       id: _newId(),
@@ -1196,7 +1196,7 @@ class AppController extends ChangeNotifier {
         plannedMinutes: plannedMinutes,
       ),
     );
-    _syncPlanCompletions(DateTime.now());
+    _syncPlanCompletions(appNow());
     _plans.sort((a, b) => a.startDate.compareTo(b.startDate));
     notifyListeners();
     _schedulePersist();
@@ -1398,13 +1398,18 @@ class AppController extends ChangeNotifier {
     } else {
       _ticker?.cancel();
       _updateRemaining();
+      if (PlatformCapabilities.current.desktop) _startTicker();
       _showFloatingTimer();
     }
   }
 
   void _startTicker() {
     _ticker?.cancel();
-    if (phase == TimerPhase.idle || isPaused || !_appInForeground) return;
+    if (phase == TimerPhase.idle ||
+        isPaused ||
+        (!_appInForeground && !PlatformCapabilities.current.desktop)) {
+      return;
+    }
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       _updateRemaining();
       if (!countUp && remainingSeconds <= 0) {
@@ -1419,7 +1424,7 @@ class AppController extends ChangeNotifier {
     final target = _targetEndAt;
     if (target == null) return;
     final milliseconds = target
-        .difference(_pausedAt ?? at ?? DateTime.now())
+        .difference(_pausedAt ?? at ?? appNow())
         .inMilliseconds;
     _remainingSeconds = milliseconds <= 0 ? 0 : (milliseconds / 1000).ceil();
   }
@@ -1431,7 +1436,7 @@ class AppController extends ChangeNotifier {
       return;
     }
     _ticker?.cancel();
-    final endedAt = _targetEndAt ?? DateTime.now();
+    final endedAt = _targetEndAt ?? appNow();
     final finished = _advanceTimerPhase(endedAt);
     if (finished) {
       unawaited(_platform?.completeTimer());
@@ -1572,7 +1577,7 @@ class AppController extends ChangeNotifier {
       _resetTimer();
       return;
     }
-    final span = (_pausedAt ?? DateTime.now())
+    final span = (_pausedAt ?? appNow())
         .difference(_sessionStartedAt!)
         .inMilliseconds;
     _pausedDuration = Duration(
@@ -1590,7 +1595,7 @@ class AppController extends ChangeNotifier {
         return;
       }
       // Older versions could persist a paused timer without a deadline.
-      _targetEndAt = (_pausedAt ?? DateTime.now()).add(
+      _targetEndAt = (_pausedAt ?? appNow()).add(
         Duration(seconds: remainingSeconds),
       );
     }
@@ -1717,10 +1722,10 @@ class AppController extends ChangeNotifier {
 
   void _scheduleMidnightRefresh() {
     _midnightRefresh?.cancel();
-    final now = DateTime.now();
+    final now = appNow();
     final tomorrow = DateTime(now.year, now.month, now.day + 1);
     _midnightRefresh = Timer(tomorrow.difference(now), () {
-      final changed = _syncPlanCompletions(DateTime.now());
+      final changed = _syncPlanCompletions(appNow());
       notifyListeners();
       if (changed) _schedulePersist();
       _scheduleMidnightRefresh();
@@ -1860,7 +1865,7 @@ class AppController extends ChangeNotifier {
       final wasTiming = phase != TimerPhase.idle;
       _ticker?.cancel();
       _applyStoredData(data);
-      final plansChanged = _syncPlanCompletions(DateTime.now());
+      final plansChanged = _syncPlanCompletions(appNow());
       _scheduleMidnightRefresh();
       if (wasTiming) unawaited(_platform?.cancelTimer());
       notifyListeners();
@@ -1884,7 +1889,7 @@ class AppController extends ChangeNotifier {
   }
 
   String _newId() {
-    final timestamp = DateTime.now().microsecondsSinceEpoch;
+    final timestamp = appNow().microsecondsSinceEpoch;
     _lastGeneratedId = timestamp > _lastGeneratedId
         ? timestamp
         : _lastGeneratedId + 1;
@@ -2049,7 +2054,7 @@ class AppController extends ChangeNotifier {
       final frozen = countUp
           ? _pausedAt!.difference(_sessionStartedAt!) - _pausedDuration
           : _targetEndAt!.difference(_pausedAt!);
-      return DateTime.now().millisecondsSinceEpoch +
+      return appNow().millisecondsSinceEpoch +
           (countUp ? -1 : 1) * (frozen.isNegative ? 0 : frozen.inMilliseconds);
     }
     return countUp

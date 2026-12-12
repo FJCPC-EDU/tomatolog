@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'app_platform_service.dart';
+import 'desktop_platform_service.dart';
 import 'sync_backup_models.dart';
 import 'webdav_service.dart';
 
@@ -32,7 +32,7 @@ class WebDavSyncManager extends ChangeNotifier {
   WebDavSyncManager({LocalBackupExporter? localBackupExporter})
     : _localBackupExporter =
           localBackupExporter ??
-          ((fileName, bytes) => AppPlatformService().exportBackupFile(
+          ((fileName, bytes) => createAppPlatformService().exportBackupFile(
             fileName: fileName,
             bytes: bytes,
           ));

@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/WJMA-GIT/tomatolog/releases/latest"><strong>下载最新 Android 安装包</strong></a>
+  <a href="https://github.com/WJMA-GIT/tomatolog/releases/latest"><strong>下载 Android / iOS / Windows / macOS 安装包</strong></a>
   ·
   <a href="https://github.com/WJMA-GIT/tomatolog/releases">查看更新日志</a>
 </p>
@@ -51,11 +51,20 @@ Tomatolog 不只是一个倒计时器。它把专注计时、分类管理、计�
 每次代码推送到 `main` 后，GitHub Actions 会自动：
 
 1. 按 [pubspec.yaml](<pubspec.yaml>) 的版本生成对应 Git 标签；
-2. 在云端构建签名的 `arm64-v8a` Release APK 和未签名的 iOS IPA；
+2. 在云端构建 Android ARM64 APK、未签名 iOS IPA、Windows x64 ZIP 和 macOS 未公证应用 ZIP；
 3. 根据提交记录生成更新日志；
 4. 将安装包发布到 [GitHub Releases](https://github.com/WJMA-GIT/tomatolog/releases)。
 
 > 当前自动发布的 APK 面向 64 位 ARM Android 设备。
+
+## 桌面体验与平台差异
+
+Windows 与 macOS 共用手机端的数据模型、计时、日志、分类、计划、统计和 WebDAV 同步。宽度达到 900 时显示侧栏，1200 时增加计时/计划辅助栏；空格开始或暂停，Ctrl/⌘+N 新建计划。工具栏的置顶小窗替代跨应用「岛」，可恢复原窗口位置和大小。
+
+- 桌面最小化继续计时，退出后重新打开按时间恢复；休眠时通知可能延后。Windows 有通知区入口，macOS 保留 Dock 入口。关闭窗口退出，不自动常驻或开机启动。
+- 桌面背景图保存到应用支持目录，导出备份/CSV 使用系统保存对话框；WebDAV 密码仍由系统安全存储保管。
+- iOS 使用现有系统通知与应用内计时页，不支持系统级悬浮窗；当前版本未接入 Live Activity 或画中画，设置页会说明。
+- macOS 下载包未签名、未公证，iOS IPA 未签名；按系统要求处理签名后安装。本次未加入 Web/PWA。
 
 ## 本地开发
 
