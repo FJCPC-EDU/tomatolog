@@ -593,7 +593,12 @@ void main() {
     final controller = AppController(
       _storage(
         logs: [
-          _log('a', 2400, wednesdayAfternoon),
+          _log(
+            'a',
+            5400,
+            wednesdayAfternoon,
+            endedAt: DateTime(2024, 5, 8, 16),
+          ),
           _log('b', 1800, wednesdayAfternoon),
           _log('a', 600, DateTime(2024, 5, 9, 9)),
         ],
@@ -603,7 +608,10 @@ void main() {
       await controller.load();
       await _pump(tester, controller);
       expect(find.byKey(const Key('insights-heatmap')), findsOneWidget);
-      expect(find.textContaining('最专注的时段：周三 14:00–14:59'), findsOneWidget);
+      expect(
+        find.textContaining('最专注的时段：周三 14:00–14:59，共 1 小时'),
+        findsOneWidget,
+      );
       // Hour ticks must stay horizontal; 24 narrow columns used to stack them.
       expect(find.text('0时'), findsOneWidget);
       expect(tester.widget<Text>(find.text('0时')).maxLines, 1);

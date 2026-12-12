@@ -751,8 +751,26 @@ class _FocusHeatmap extends StatelessWidget {
     final theme = Theme.of(context);
     final seconds = List.generate(7, (_) => List.filled(24, 0));
     for (final log in logs) {
-      final startedAt = log.startedAt.toLocal();
-      seconds[startedAt.weekday - 1][startedAt.hour] += log.actualSeconds;
+      final from = log.startedAt.toLocal();
+      final to = log.endedAt.toLocal();
+      var cursor = from;
+      while (cursor.isBefore(to)) {
+        final hour = DateTime(
+          cursor.year,
+          cursor.month,
+          cursor.day,
+          cursor.hour,
+        );
+        final nextHour = DateTime(
+          cursor.year,
+          cursor.month,
+          cursor.day,
+          cursor.hour + 1,
+        );
+        final share = log.secondsInRange(hour, nextHour);
+        seconds[hour.weekday - 1][hour.hour] += share;
+        cursor = nextHour;
+      }
     }
     final peak = seconds.fold<int>(0, (max, row) => row.fold(max, math.max));
     final total = seconds.fold<int>(

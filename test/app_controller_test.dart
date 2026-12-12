@@ -16,6 +16,27 @@ class _FlakyMemoryStorage extends MemoryAppStorage {
   }
 }
 
+void _expectPlanCompletionsMatchFocusLogs(
+  AppController controller, {
+  required DateTime startDate,
+  required DateTime endDate,
+  required int plannedMinutes,
+}) {
+  var day = DateTime(startDate.year, startDate.month, startDate.day);
+  final lastDay = DateTime(endDate.year, endDate.month, endDate.day);
+  while (!day.isAfter(lastDay)) {
+    final focusSeconds = controller.logs
+        .where((log) => log.kind == LogKind.focus)
+        .fold<int>(0, (total, log) => total + log.secondsOnDay(day));
+    expect(
+      controller.plans.single.isCompletedOn(day),
+      focusSeconds >= plannedMinutes * 60,
+      reason: 'Plan completion should reflect focus time on $day only.',
+    );
+    day = DateTime(day.year, day.month, day.day + 1);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -223,10 +244,12 @@ void main() {
     () async {
       final controller = AppController(MemoryAppStorage());
       await controller.load();
-      final today = DateTime.now();
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final tomorrow = DateTime(today.year, today.month, today.day + 1);
       controller.addPlan(
         startDate: today,
-        endDate: today,
+        endDate: tomorrow,
         categoryId: 'work',
         plannedMinutes: 2,
       );
@@ -241,10 +264,20 @@ void main() {
       controller.completeCurrentPhaseForTesting();
       controller.completeCurrentPhaseForTesting();
       expect(controller.logs, hasLength(2));
-      expect(controller.plans.single.isCompletedOn(today), isFalse);
+      _expectPlanCompletionsMatchFocusLogs(
+        controller,
+        startDate: today,
+        endDate: tomorrow,
+        plannedMinutes: 2,
+      );
 
       controller.completeCurrentPhaseForTesting();
-      expect(controller.plans.single.isCompletedOn(today), isTrue);
+      _expectPlanCompletionsMatchFocusLogs(
+        controller,
+        startDate: today,
+        endDate: tomorrow,
+        plannedMinutes: 2,
+      );
       expect(controller.phase, TimerPhase.idle);
       expect(
         controller.logs.fold<int>(0, (sum, log) => sum + log.actualSeconds),
@@ -501,30 +534,39 @@ void main() {
     expect(storage.value, same(invalidData));
   });
 
-  test(
-    'manual logs stay sorted and complete the plan on their start day',
-    () async {
-      final controller = AppController(MemoryAppStorage());
-      addTearDown(controller.dispose);
-      await controller.load();
-      final now = DateTime.now();
-      final yesterday = DateTime(now.year, now.month, now.day - 1);
-      controller.addPlan(
-        startDate: yesterday,
-        endDate: yesterday,
-        categoryId: 'work',
-        plannedMinutes: 60,
-      );
-      controller.addManualLog(categoryId: 'work', minutes: 1);
-      controller.addManualLog(
-        categoryId: 'work',
-        minutes: AppController.maxMinutes,
-      );
-      expect(controller.logs.first.actualSeconds, 60);
-      expect(controller.plans.single.isCompletedOn(yesterday), isTrue);
-      await controller.exportPortableData();
-    },
-  );
+  test('manual logs stay sorted and complete per-day plan targets', () async {
+    final controller = AppController(MemoryAppStorage());
+    addTearDown(controller.dispose);
+    await controller.load();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = DateTime(today.year, today.month, today.day - 1);
+    final tomorrow = DateTime(today.year, today.month, today.day + 1);
+    controller.addPlan(
+      startDate: yesterday,
+      endDate: tomorrow,
+      categoryId: 'work',
+      plannedMinutes: 25,
+    );
+    controller.addManualLog(categoryId: 'work', minutes: 10);
+    controller.addManualLog(categoryId: 'work', minutes: 15);
+    expect(controller.logs.first.actualSeconds, 10 * 60);
+    _expectPlanCompletionsMatchFocusLogs(
+      controller,
+      startDate: yesterday,
+      endDate: tomorrow,
+      plannedMinutes: 25,
+    );
+
+    controller.deleteLog(controller.logs.first.id);
+    _expectPlanCompletionsMatchFocusLogs(
+      controller,
+      startDate: yesterday,
+      endDate: tomorrow,
+      plannedMinutes: 25,
+    );
+    await controller.exportPortableData();
+  });
 
   test('deleting a plan removes its generated entry only', () async {
     final controller = AppController(MemoryAppStorage());
@@ -757,7 +799,12 @@ void main() {
     controller.addManualLog(categoryId: 'work', minutes: 10);
     expect(plan.isCompletedOn(today), isFalse);
     controller.addManualLog(categoryId: 'work', minutes: 15);
-    expect(controller.plans.single.isCompletedOn(today), isTrue);
+    _expectPlanCompletionsMatchFocusLogs(
+      controller,
+      startDate: today,
+      endDate: today.add(const Duration(days: 2)),
+      plannedMinutes: 25,
+    );
 
     controller.deleteLog(controller.logs.first.id);
     expect(controller.plans.single.isCompletedOn(today), isFalse);
