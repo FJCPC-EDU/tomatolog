@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomatolog/controllers/app_controller.dart';
@@ -284,6 +286,48 @@ void main() {
         3 * 60,
       );
       controller.dispose();
+    },
+  );
+
+  test(
+    'completed focus phase refreshes plan progress across midnight',
+    () async {
+      await runZoned(
+        () async {
+          final controller = AppController(MemoryAppStorage());
+          addTearDown(controller.dispose);
+          await controller.load();
+          final startDate = DateTime(2026, 12, 14);
+          final nextDate = DateTime(2026, 12, 15);
+          controller.addPlan(
+            startDate: startDate,
+            endDate: nextDate,
+            categoryId: 'work',
+            plannedMinutes: 1,
+          );
+          controller
+            ..setPlannedMinutes(2)
+            ..setCycleCount(1)
+            ..startTimer();
+
+          controller.completeCurrentPhaseForTesting();
+
+          expect(controller.logs, hasLength(1));
+          expect(
+            controller.logs.single.startedAt,
+            DateTime(2026, 12, 14, 23, 59),
+          );
+          expect(
+            controller.logs.single.endedAt,
+            DateTime(2026, 12, 15, 0, 1),
+          );
+          expect(controller.logs.single.secondsOnDay(startDate), 60);
+          expect(controller.logs.single.secondsOnDay(nextDate), 60);
+          expect(controller.plans.single.isCompletedOn(startDate), isTrue);
+          expect(controller.plans.single.isCompletedOn(nextDate), isTrue);
+        },
+        zoneValues: {#tomatologNow: DateTime(2026, 12, 14, 23, 59)},
+      );
     },
   );
 

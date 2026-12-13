@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      validation_only:
+        description: Run analyze and tests without building or publishing
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -26,6 +32,7 @@ jobs:
       - run: flutter test
 
   android:
+    if: ${{ !inputs.validation_only }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -72,6 +79,7 @@ jobs:
           path: tomatolog-*.apk
 
   ios:
+    if: ${{ !inputs.validation_only }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -100,6 +108,7 @@ jobs:
           path: tomatolog-*.ipa
 
   desktop:
+    if: ${{ !inputs.validation_only }}
     strategy:
       fail-fast: false
       matrix:
@@ -175,6 +184,7 @@ jobs:
           path: tomatolog-*.zip
 
   release:
+    if: ${{ !inputs.validation_only }}
     needs: [validate, android, ios, desktop]
     runs-on: ubuntu-latest
     steps:
