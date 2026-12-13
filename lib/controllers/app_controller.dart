@@ -1454,22 +1454,21 @@ class AppController extends ChangeNotifier {
         _sessionStartedAt ??
         endedAt.subtract(Duration(seconds: currentPhaseSeconds));
     if (completedPhase == TimerPhase.running || recordIntervals) {
-      _insertLog(
-        TimeLog(
-          id: _newId(),
-          categoryId: selectedCategoryId!,
-          startedAt: start,
-          endedAt: endedAt,
-          plannedSeconds: currentPhaseSeconds,
-          actualSeconds: currentPhaseSeconds,
-          status: LogStatus.completed,
-          kind: completedPhase == TimerPhase.running
-              ? LogKind.focus
-              : LogKind.interval,
-          note: _breakLogNote(completedPhase),
-        ),
+      final log = TimeLog(
+        id: _newId(),
+        categoryId: selectedCategoryId!,
+        startedAt: start,
+        endedAt: endedAt,
+        plannedSeconds: currentPhaseSeconds,
+        actualSeconds: currentPhaseSeconds,
+        status: LogStatus.completed,
+        kind: completedPhase == TimerPhase.running
+            ? LogKind.focus
+            : LogKind.interval,
+        note: _breakLogNote(completedPhase),
       );
-      _syncPlanCompletions(start);
+      _insertLog(log);
+      _syncPlanCompletionsFor(log);
     }
     if (completedPhase == TimerPhase.running && currentCycle < cycleCount) {
       _setTimerPhase(TimerPhase.interval, endedAt);
