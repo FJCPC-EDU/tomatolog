@@ -51,7 +51,7 @@ Tomatolog 不只是一个倒计时器。它把专注计时、分类管理、计�
 每次代码推送到 `main` 后，GitHub Actions 会自动：
 
 1. 按 [pubspec.yaml](<pubspec.yaml>) 的版本生成对应 Git 标签；
-2. 在云端构建 Android ARM64 APK、未签名 iOS IPA、Windows x64 ZIP 和 macOS 未公证应用 ZIP；
+2. 在云端构建 Android ARM64 APK、未签名 iOS IPA、Windows x64 MSIX + EXE 安装包和 macOS 未公证应用 ZIP；
 3. 根据提交记录生成更新日志；
 4. 将安装包发布到 [GitHub Releases](https://github.com/WJMA-GIT/tomatolog/releases)。
 
@@ -65,6 +65,7 @@ Windows 与 macOS 共用手机端的数据模型、计时、日志、分类、�
 - 桌面背景图保存到应用支持目录，导出备份/CSV 使用系统保存对话框；WebDAV 密码仍由系统安全存储保管。
 - iOS 使用现有系统通知与应用内计时页，不支持系统级悬浮窗；当前版本未接入 Live Activity 或画中画，设置页会说明。
 - macOS 下载包未签名、未公证，iOS IPA 未签名；按系统要求处理签名后安装。本次未加入 Web/PWA。
+- Windows MSIX 使用每次发布生成的测试签名证书，安装前先将同次 Release 的 `.cer` 导入当前用户 `TrustedPeople`；也可直接运行不要求管理员权限的 Inno Setup EXE。
 
 ## 本地开发
 

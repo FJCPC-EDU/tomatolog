@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../controllers/app_controller.dart';
 import '../widgets/landscape_timer_mode.dart';
 import '../widgets/desktop_workspace.dart';
+import '../services/desktop_ui_scale.dart';
 import '../services/platform_capabilities.dart';
 import 'categories_screen.dart';
 import 'insights_screen.dart';
@@ -200,7 +201,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 ),
                 bottomNavigationBar:
                     PlatformCapabilities.current.desktop &&
-                        MediaQuery.sizeOf(context).width >= 900
+                        DesktopUiViewport.windowSizeOf(context).width >= 900
                     ? null
                     : NavigationBar(
                         selectedIndex: _index,

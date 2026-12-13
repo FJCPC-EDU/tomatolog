@@ -7,6 +7,7 @@ import 'controllers/app_controller.dart';
 import 'screens/home_shell.dart';
 import 'screens/timer_screen.dart';
 import 'services/desktop_platform_service.dart';
+import 'services/desktop_ui_scale.dart';
 import 'services/platform_capabilities.dart';
 import 'services/app_storage.dart';
 import 'services/webdav_sync_manager.dart';
@@ -60,6 +61,12 @@ Future<void> main() async {
   unawaited(webDav.runAutomaticTasks());
 }
 
+/// Neutralises MaterialApp's fallback text style (`_errorTextStyle`, a yellow
+/// double underline) that Fab paint for any [Text] rendered without a [Material]
+/// ancestor. Wrapping the whole app in this baseline removes that underline
+/// everywhere, including the timer page's side rail.
+const kAppTextBaseline = TextStyle(decoration: TextDecoration.none);
+
 class _StartupError extends StatefulWidget {
   const _StartupError();
 
@@ -72,6 +79,10 @@ class _StartupErrorState extends State<_StartupError> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+    builder: (context, child) => DefaultTextStyle.merge(
+      style: kAppTextBaseline,
+      child: child ?? const SizedBox.shrink(),
+    ),
     home: Scaffold(
       body: Center(
         child: Column(
@@ -141,6 +152,12 @@ class _TomatoLogAppState extends State<TomatoLogApp> {
     return MaterialApp(
       navigatorKey: widget.navigatorKey,
       debugShowCheckedModeBanner: false,
+      builder: (context, child) => DefaultTextStyle.merge(
+        style: kAppTextBaseline,
+        child: PlatformCapabilities.current.desktop
+            ? DesktopUiViewport(child: child ?? const SizedBox.shrink())
+            : child ?? const SizedBox.shrink(),
+      ),
       title: '番茄日志',
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN')],
@@ -188,5 +205,11 @@ ThemeData _theme(Brightness brightness, Color accentColor) {
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(backgroundColor: surface),
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(
+      elevation: 0,
+      focusElevation: 0,
+      hoverElevation: 0,
+      highlightElevation: 0,
+    ),
   );
 }

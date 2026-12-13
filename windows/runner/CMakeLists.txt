@@ -16,6 +16,11 @@ add_executable(${BINARY_NAME} WIN32
   "runner.exe.manifest"
 )
 
+# The deterministic placement math test is compiled only by CI with the
+# standalone target below; the app target must keep one Windows entry point.
+add_executable(window_placement_test EXCLUDE_FROM_ALL "window_placement_test.cpp")
+target_compile_features(window_placement_test PRIVATE cxx_std_17)
+
 # Apply the standard set of build settings. This can be removed for applications
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})

@@ -6,6 +6,7 @@ import '../services/app_clock.dart';
 import '../screens/timer_screen.dart';
 import '../screens/today_screen.dart';
 import '../services/desktop_platform_service.dart';
+import '../services/desktop_ui_scale.dart';
 import '../ui/ui_helpers.dart';
 
 class DesktopWorkspace extends StatelessWidget {
@@ -51,93 +52,101 @@ class DesktopWorkspace extends StatelessWidget {
       },
       child: Focus(
         autofocus: true,
-        child: compact
-            ? _compact(context)
-            : Column(
-                children: [
-                  Material(
-                    child: Row(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final windowSize = DesktopUiViewport.windowSizeOf(context);
+            return Material(
+              child: compact
+                  ? _compact(context)
+                  : Column(
                       children: [
-                        const SizedBox(width: 16),
-                        const Text('Tomatolog · 番茄日志'),
-                        const Spacer(),
-                        const Text('空格：开始/暂停　Ctrl/⌘ N：新计划'),
-                        IconButton(
-                          key: const Key('desktop-compact-toggle'),
-                          tooltip: '置顶计时小窗',
-                          onPressed: DesktopPlatformService.toggleCompact,
-                          icon: const Icon(Icons.picture_in_picture_alt),
-                        ),
-                      ],
-                    ),
-                  ),
-                  ValueListenableBuilder<String?>(
-                    valueListenable: DesktopPlatformService.status,
-                    builder: (_, message, _) => message == null
-                        ? const SizedBox.shrink()
-                        : MaterialBanner(
-                            content: Text(message),
-                            actions: [
-                              TextButton(
-                                onPressed: () =>
-                                    DesktopPlatformService.status.value = null,
-                                child: const Text('知道了'),
+                        Material(
+                          child: Row(
+                            children: [
+                              const SizedBox(width: 16),
+                              const Text('Tomatolog · 番茄日志'),
+                              const Spacer(),
+                              const Text('空格：开始/暂停　Ctrl/⌘ N：新计划'),
+                              IconButton(
+                                key: const Key('desktop-compact-toggle'),
+                                tooltip: '置顶计时小窗',
+                                onPressed: DesktopPlatformService.toggleCompact,
+                                icon: const Icon(Icons.picture_in_picture_alt),
                               ),
                             ],
                           ),
-                  ),
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        if (constraints.maxWidth < 900) return child;
-                        return Row(
-                          children: [
-                            NavigationRail(
-                              key: const Key('desktop-navigation'),
-                              selectedIndex: index,
-                              labelType: NavigationRailLabelType.all,
-                              onDestinationSelected: onSelect,
-                              destinations: const [
-                                NavigationRailDestination(
-                                  icon: Icon(Icons.today_outlined),
-                                  label: Text('今天'),
+                        ),
+                        ValueListenableBuilder<String?>(
+                          valueListenable: DesktopPlatformService.status,
+                          builder: (_, message, _) => message == null
+                              ? const SizedBox.shrink()
+                              : MaterialBanner(
+                                  content: Text(message),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          DesktopPlatformService.status.value =
+                                              null,
+                                      child: const Text('知道了'),
+                                    ),
+                                  ],
                                 ),
-                                NavigationRailDestination(
-                                  icon: Icon(Icons.receipt_long_outlined),
-                                  label: Text('日志'),
-                                ),
-                                NavigationRailDestination(
-                                  icon: Icon(Icons.timer_outlined),
-                                  label: Text('计时'),
-                                ),
-                                NavigationRailDestination(
-                                  icon: Icon(Icons.insights_outlined),
-                                  label: Text('统计'),
-                                ),
-                                NavigationRailDestination(
-                                  icon: Icon(Icons.category_outlined),
-                                  label: Text('分类'),
-                                ),
-                              ],
-                            ),
-                            const VerticalDivider(width: 1),
-                            Expanded(child: child),
-                            if (constraints.maxWidth >= 1200) ...[
-                              const VerticalDivider(width: 1),
-                              SizedBox(
-                                width: 360,
-                                child: index == 2
-                                    ? TodayScreen(controller: controller)
-                                    : TimerScreen(controller: controller),
-                              ),
-                            ],
-                          ],
-                        );
-                      },
+                        ),
+                        Expanded(
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              if (windowSize.width < 900) return child;
+                              return Row(
+                                children: [
+                                  NavigationRail(
+                                    key: const Key('desktop-navigation'),
+                                    selectedIndex: index,
+                                    labelType: NavigationRailLabelType.all,
+                                    onDestinationSelected: onSelect,
+                                    destinations: const [
+                                      NavigationRailDestination(
+                                        icon: Icon(Icons.today_outlined),
+                                        label: Text('今天'),
+                                      ),
+                                      NavigationRailDestination(
+                                        icon: Icon(Icons.receipt_long_outlined),
+                                        label: Text('日志'),
+                                      ),
+                                      NavigationRailDestination(
+                                        icon: Icon(Icons.timer_outlined),
+                                        label: Text('计时'),
+                                      ),
+                                      NavigationRailDestination(
+                                        icon: Icon(Icons.insights_outlined),
+                                        label: Text('统计'),
+                                      ),
+                                      NavigationRailDestination(
+                                        icon: Icon(Icons.category_outlined),
+                                        label: Text('分类'),
+                                      ),
+                                    ],
+                                  ),
+                                  const VerticalDivider(width: 1),
+                                  Expanded(child: child),
+                                  if (windowSize.width >= 1200) ...[
+                                    const VerticalDivider(width: 1),
+                                    SizedBox(
+                                      width: 360,
+                                      child: index == 2
+                                          ? TodayScreen(controller: controller)
+                                          : TimerScreen(controller: controller),
+                                    ),
+                                  ],
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
-              ),
+            );
+          },
+        ),
       ),
     ),
   );

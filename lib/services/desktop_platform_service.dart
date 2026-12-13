@@ -1,9 +1,11 @@
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app_platform_service.dart';
@@ -14,6 +16,21 @@ AppPlatformService createAppPlatformService() =>
     ? DesktopPlatformService()
     : AppPlatformService();
 
+/// Persists the last normal window rectangle so relaunching reopens where the
+/// user left off. Maximized state is tracked separately and reapplied after the
+/// restored rectangle, so the next unmaximize returns to the remembered bounds.
+class _DesktopWindowListener with WindowListener {
+  _DesktopWindowListener._();
+
+  static final _DesktopWindowListener instance = _DesktopWindowListener._();
+
+  @override
+  void onWindowClose() async {
+    await DesktopPlatformService.saveWindowState();
+    await windowManager.destroy();
+  }
+}
+
 /// The same controller runs on desktop; only OS effects change.
 class DesktopPlatformService extends AppPlatformService {
   static const _desktop = MethodChannel('tomatolog/desktop');
@@ -22,6 +39,13 @@ class DesktopPlatformService extends AppPlatformService {
   static Rect? _previousBounds;
   static bool _wasMaximized = false;
   static bool _changingWindow = false;
+
+  // SharedPreferences keys for the remembered window placement.
+  static const _wsX = 'desktop.window.x';
+  static const _wsY = 'desktop.window.y';
+  static const _wsWidth = 'desktop.window.width';
+  static const _wsHeight = 'desktop.window.height';
+  static const _wsMaximized = 'desktop.window.maximized';
 
   static Future<void> initialize() async {
     await windowManager.ensureInitialized();
@@ -32,10 +56,107 @@ class DesktopPlatformService extends AppPlatformService {
         title: 'Tomatolog · 番茄日志',
       ),
       () async {
+        // Restore the remembered rectangle first; only fall back to
+        // work-area centering on a first run or when the saved rectangle
+        // is no longer usable (e.g. the monitor it lived on is gone).
+        final restored = await _restoreWindowState();
+        if (!restored && defaultTargetPlatform == TargetPlatform.windows) {
+          await _centerWindowsWindow();
+        }
         await windowManager.show();
         await windowManager.focus();
       },
     );
+    await windowManager.setPreventClose(true);
+    windowManager.addListener(_DesktopWindowListener.instance);
+  }
+
+  @visibleForTesting
+  static Future<bool> restoreWindowState() => _restoreWindowState();
+
+  @visibleForTesting
+  static Future<void> saveWindowState() => _saveWindowState();
+
+  /// Reads the remembered rectangle and applies it. Returns whether a usable
+  /// saved state existed. A rectangle is considered usable only when it is
+  /// finite, at least the minimum window size, and within a sane screen range
+  /// so a monitor that no longer exists cannot strand the window off-screen.
+  static Future<bool> _restoreWindowState() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final x = prefs.getDouble(_wsX);
+      final y = prefs.getDouble(_wsY);
+      final width = prefs.getDouble(_wsWidth);
+      final height = prefs.getDouble(_wsHeight);
+      if (x == null || y == null || width == null || height == null) {
+        return false;
+      }
+      if (!x.isFinite || !y.isFinite || !width.isFinite || !height.isFinite) {
+        return false;
+      }
+      if (width < 320 || height < 220 || width > 20000 || height > 20000) {
+        return false;
+      }
+      if (x < -30000 || y < -30000 || x > 30000 || y > 30000) {
+        return false;
+      }
+      await windowManager.setBounds(Rect.fromLTWH(x, y, width, height));
+      if (prefs.getBool(_wsMaximized) ?? false) {
+        await windowManager.maximize();
+      }
+      return true;
+    } on Object catch (error) {
+      debugPrint('[Tomatolog.Window] restore failed: $error');
+      return false;
+    }
+  }
+
+  /// Stores the current normal rectangle and maximized flag for the next launch.
+  static Future<void> _saveWindowState() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final maximized = await windowManager.isMaximized();
+      await prefs.setBool(_wsMaximized, maximized);
+      // When maximized, keep the previous normal rectangle so the next
+      // unmaximize restores a sensible size instead of the full-screen rect.
+      if (maximized) return;
+      final bounds = await windowManager.getBounds();
+      await prefs.setDouble(_wsX, bounds.left);
+      await prefs.setDouble(_wsY, bounds.top);
+      await prefs.setDouble(_wsWidth, bounds.width);
+      await prefs.setDouble(_wsHeight, bounds.height);
+    } on Object catch (error) {
+      debugPrint('[Tomatolog.Window] save failed: $error');
+    }
+  }
+
+  static Future<void> _centerWindowsWindow() async {
+    try {
+      final metrics = await _desktop.invokeMapMethod<String, Object?>(
+        'centerOnWorkArea',
+      );
+      if (metrics == null) return;
+      final workArea = metrics['workArea'] as List<Object?>;
+      final windowBounds = metrics['windowBounds'] as List<Object?>;
+      final centerDelta = metrics['centerDeltaHalfPx'] as List<Object?>;
+      final line =
+          '${DateTime.now().toIso8601String()} '
+          'workArea=$workArea windowBounds=$windowBounds '
+          'centerDeltaHalfPx=$centerDelta';
+      final logFile = File(
+        '${(await getApplicationSupportDirectory()).path}'
+        '${Platform.pathSeparator}window-placement.log',
+      );
+      await logFile.parent.create(recursive: true);
+      await logFile.writeAsString(
+        '$line\n',
+        mode: FileMode.append,
+        flush: true,
+      );
+      debugPrint('[Tomatolog.Center] $line');
+    } on Object catch (error) {
+      debugPrint('[Tomatolog.Center] verification log failed: $error');
+    }
   }
 
   static Future<void> toggleCompact() async {

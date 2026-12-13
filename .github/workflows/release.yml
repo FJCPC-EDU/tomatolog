@@ -107,9 +107,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install Flutter archive extractor on Windows
+      - name: Install Inno Setup
         if: runner.os == 'Windows'
-        run: choco install unzip --yes --no-progress
+        run: choco install innosetup --yes --no-progress
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.44.8
@@ -121,8 +121,36 @@ jobs:
           flutter pub get
           flutter build windows --release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build/windows/x64 --target window_placement_test --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & build/windows/x64/runner/Release/window_placement_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $version = ((Select-String '^version:' pubspec.yaml).Line -split '\s+')[1].Split('+')[0]
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "tomatolog-v$version-windows-x64.zip"
+          $msixVersion = (Select-String '^  msix_version:' pubspec.yaml).Line.Split(':')[1].Trim()
+          if ($msixVersion -ne "$version.0") { throw "msix_version=$msixVersion must match pubspec version $version.0" }
+          $installerDir = "build/windows/installer"
+          New-Item -ItemType Directory -Force -Path $installerDir | Out-Null
+          $certPassword = [guid]::NewGuid().ToString()
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=Tomatolog" `
+            -KeyUsage DigitalSignature -CertStoreLocation "Cert:\CurrentUser\My" `
+            -KeyExportPolicy Exportable
+          $securePassword = ConvertTo-SecureString -String $certPassword -AsPlainText -Force
+          Export-PfxCertificate -Cert $cert -FilePath "$installerDir/tomatolog-msix.pfx" -Password $securePassword | Out-Null
+          Export-Certificate -Cert $cert -FilePath "$installerDir/tomatolog-msix.cer" | Out-Null
+          $msixArgs = @(
+            "--certificate-path", "$installerDir/tomatolog-msix.pfx",
+            ("--certificate-" + "pass" + "word"), $certPassword,
+            "--publisher", "CN=Tomatolog", "--install-certificate", "false"
+          )
+          dart run msix:create @msixArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item "$installerDir/tomatolog-msix.pfx" -Force
+          $msixFile = Get-ChildItem $installerDir -Filter '*.msix' | Select-Object -First 1
+          if (-not $msixFile) { throw 'msix:create finished without an .msix output' }
+          Move-Item $msixFile.FullName "$installerDir/tomatolog-v$version-windows-x64.msix"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DAppVersion=$version" "windows/installer/tomatolog.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build macOS unsigned
         if: runner.os == 'macOS'
         run: |
@@ -133,8 +161,17 @@ jobs:
           version="${version%%+*}"
           ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/tomatolog.app "tomatolog-v$version-macos-unsigned.zip"
       - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
         with:
-          name: desktop-${{ runner.os }}-release
+          name: desktop-Windows-release
+          path: |
+            build/windows/installer/*.msix
+            build/windows/installer/*.exe
+            build/windows/installer/*.cer
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: desktop-macOS-release
           path: tomatolog-*.zip
 
   release:

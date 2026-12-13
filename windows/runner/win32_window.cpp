@@ -136,7 +136,9 @@ bool Win32Window::Create(const std::wstring& title,
 
   HWND window = CreateWindow(
       window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
-      Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
+      // Window positions are already in screen coordinates. Only dimensions
+      // are logical sizes that need conversion to physical pixels.
+      static_cast<int>(origin.x), static_cast<int>(origin.y),
       Scale(size.width, scale_factor), Scale(size.height, scale_factor),
       nullptr, nullptr, GetModuleHandle(nullptr), this);
 
