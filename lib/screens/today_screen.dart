@@ -455,7 +455,7 @@ Future<void> showPlanDialog(
                   date: startDate,
                   onTap: () async {
                     final selected = await _pickDate(context, startDate);
-                    if (selected == null) return;
+                    if (selected == null || !context.mounted) return;
                     setState(() {
                       startDate = selected;
                       if (endDate.isBefore(startDate)) endDate = startDate;
@@ -467,7 +467,9 @@ Future<void> showPlanDialog(
                   date: endDate,
                   onTap: () async {
                     final selected = await _pickDate(context, endDate);
-                    if (selected != null) setState(() => endDate = selected);
+                    if (selected != null && context.mounted) {
+                      setState(() => endDate = selected);
+                    }
                   },
                 ),
                 TextField(

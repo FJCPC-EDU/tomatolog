@@ -1,7 +1,7 @@
 name: tomatolog
 description: A categorized Pomodoro timer and time log app.
 publish_to: 'none'
-version: 0.0.23+23
+version: 0.0.24+24
 
 environment:
   sdk: ^3.12.2
@@ -30,7 +30,7 @@ msix_config:
   publisher_display_name: WJMA-GIT
   identity_name: com.mawj.tomatolog
   publisher: CN=Tomatolog
-  msix_version: 0.0.23.0
+  msix_version: 0.0.24.0
   logo_path: assets/branding/logo.png
   capabilities: internetClient
   install_certificate: false

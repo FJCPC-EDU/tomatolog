@@ -326,7 +326,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                 OutlinedButton.icon(
                   onPressed: () async {
                     final picked = await _pickCustomColor(context, colorValue);
-                    if (picked != null) {
+                    if (picked != null && context.mounted) {
                       setDialogState(() => colorValue = picked);
                     }
                   },

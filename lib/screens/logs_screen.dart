@@ -602,7 +602,7 @@ class _LogsScreenState extends State<LogsScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除这条记录？'),
-        content: const Text('删除后无法恢复。'),
+        content: const Text('此记录会移入回收站，可在回收站恢复。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),

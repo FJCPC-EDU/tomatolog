@@ -62,6 +62,59 @@ void main() {
     controller.dispose();
   });
 
+  testWidgets('confirming log deletion explains that it moves to trash', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final startedAt = DateTime(2024, 5, 8, 9);
+    final log = TimeLog(
+      id: 'log-delete-confirmation',
+      categoryId: 'a',
+      startedAt: startedAt,
+      endedAt: startedAt.add(const Duration(minutes: 25)),
+      plannedSeconds: 1500,
+      actualSeconds: 1500,
+      status: LogStatus.completed,
+      kind: LogKind.focus,
+    );
+    final controller = AppController(
+      MemoryAppStorage()
+        ..value = {
+          'categories': const [
+            FocusCategory(
+              id: 'a',
+              name: '工作',
+              colorValue: 0xFFEE5533,
+              iconKey: 'work',
+            ),
+          ].map((category) => category.toJson()).toList(),
+          'logs': [log.toJson()],
+          'plans': const <Map<String, Object?>>[],
+        },
+    );
+    await controller.load();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: LogsScreen(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.longPress(
+      find.byKey(const ValueKey('log-log-delete-confirmation')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('此记录会移入回收站，可在回收站恢复。'), findsOneWidget);
+    expect(find.text('删除后无法恢复。'), findsNothing);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(controller.logs.single.id, log.id);
+    expect(controller.trashedLogs, isEmpty);
+    controller.dispose();
+  });
+
   testWidgets('search filters rows by category name and note', (tester) async {
     await tester.binding.setSurfaceSize(const Size(400, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
