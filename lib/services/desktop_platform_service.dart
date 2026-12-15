@@ -115,12 +115,19 @@ class DesktopPlatformService extends AppPlatformService {
   static Future<void> _saveWindowState() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final maximized = await windowManager.isMaximized();
+      // Compact mode temporarily replaces the normal bounds. Persist the
+      // pre-compact rectangle instead, and preserve whether it was maximized.
+      final maximized = compact.value
+          ? _wasMaximized
+          : await windowManager.isMaximized();
       await prefs.setBool(_wsMaximized, maximized);
       // When maximized, keep the previous normal rectangle so the next
       // unmaximize restores a sensible size instead of the full-screen rect.
       if (maximized) return;
-      final bounds = await windowManager.getBounds();
+      final bounds = compact.value
+          ? _previousBounds
+          : await windowManager.getBounds();
+      if (bounds == null) return;
       await prefs.setDouble(_wsX, bounds.left);
       await prefs.setDouble(_wsY, bounds.top);
       await prefs.setDouble(_wsWidth, bounds.width);

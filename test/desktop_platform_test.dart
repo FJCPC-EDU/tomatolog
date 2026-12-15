@@ -164,6 +164,35 @@ void main() {
       [true, false],
     );
   });
+  test('closing while compact preserves the normal window rectangle', () async {
+    SharedPreferences.setMockInitialValues({});
+    const channel = MethodChannel('window_manager');
+    var compact = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'isMaximized') return false;
+          if (call.method == 'getBounds') {
+            return compact
+                ? {'x': 10.0, 'y': 20.0, 'width': 360.0, 'height': 260.0}
+                : {'x': 40.0, 'y': 60.0, 'width': 1180.0, 'height': 800.0};
+          }
+          if (call.method == 'setSize') compact = true;
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+
+    await DesktopPlatformService.toggleCompact();
+    await DesktopPlatformService.saveWindowState();
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getDouble('desktop.window.x'), 40.0);
+    expect(prefs.getDouble('desktop.window.y'), 60.0);
+    expect(prefs.getDouble('desktop.window.width'), 1180.0);
+    expect(prefs.getDouble('desktop.window.height'), 800.0);
+  });
   for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
     testWidgets('$platform desktop navigation shortcuts and background timer', (
       tester,
