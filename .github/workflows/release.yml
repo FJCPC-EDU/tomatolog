@@ -34,6 +34,7 @@ jobs:
       - run: flutter test
 
   android:
+    needs: validate
     if: ${{ github.event_name != 'pull_request' && !inputs.validation_only }}
     runs-on: ubuntu-latest
     steps:
@@ -81,6 +82,7 @@ jobs:
           path: tomatolog-*.apk
 
   ios:
+    needs: validate
     if: ${{ github.event_name != 'pull_request' && !inputs.validation_only }}
     runs-on: macos-26
     steps:
@@ -110,6 +112,7 @@ jobs:
           path: tomatolog-*.ipa
 
   desktop:
+    needs: validate
     if: ${{ github.event_name != 'pull_request' && !inputs.validation_only }}
     strategy:
       fail-fast: false
