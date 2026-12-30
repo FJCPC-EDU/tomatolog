@@ -368,6 +368,7 @@ class AppController extends ChangeNotifier {
   List<FocusCategory> get archivedCategories =>
       List<FocusCategory>.unmodifiable(_orderedCategories(archived: true));
 
+  /// Active logs ordered by start time, newest first.
   List<TimeLog> get logs => _logsView;
 
   List<DailyPlan> get plans => _plansView;

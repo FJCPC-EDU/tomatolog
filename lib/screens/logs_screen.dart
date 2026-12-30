@@ -20,37 +20,85 @@ class LogsScreen extends StatefulWidget {
 }
 
 class _LogsScreenState extends State<LogsScreen> {
-  final ValueNotifier<String> _query = ValueNotifier<String>('');
-
+  String _query = '';
+  DateTimeRange? _dateRange;
   AppController get controller => widget.controller;
 
-  @override
-  void dispose() {
-    _query.dispose();
-    super.dispose();
+  String _categoryName(TimeLog log) {
+    final category = controller.categoryById(log.categoryId);
+    return category == null ? '未知分类' : controller.categoryPath(category);
+  }
+
+  Future<void> _pickDateRange() async {
+    final today = DateUtils.dateOnly(appNow().toLocal());
+    var firstDay = today;
+    var lastDay = today;
+    final logs = controller.logs;
+    if (logs.isNotEmpty) {
+      final oldest = DateUtils.dateOnly(logs.last.startedAt.toLocal());
+      final newest = DateUtils.dateOnly(logs.first.startedAt.toLocal());
+      if (oldest.isBefore(firstDay)) firstDay = oldest;
+      if (newest.isAfter(lastDay)) lastDay = newest;
+    }
+    final current = _dateRange;
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: firstDay,
+      lastDate: lastDay,
+      currentDate: today,
+      initialDateRange:
+          current != null &&
+              !current.start.isBefore(firstDay) &&
+              !current.end.isAfter(lastDay)
+          ? current
+          : null,
+      helpText: '筛选日志日期',
+      saveText: '应用',
+      confirmText: '应用',
+    );
+    if (!mounted || range == null) return;
+    setState(() => _dateRange = range);
   }
 
   @override
   Widget build(BuildContext context) {
-    final logs = [...controller.logs]
-      ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
+    final logs = controller.logs;
+    final range = _dateRange;
+    final keyword = _query.trim().toLowerCase();
+    final categoryNames = <String, String>{};
+    final visible = <TimeLog>[];
     final groups = <({DateTime day, List<TimeLog> logs})>[];
     for (final log in logs) {
       final day = DateUtils.dateOnly(log.startedAt.toLocal());
+      if (range != null &&
+          (day.isBefore(range.start) || day.isAfter(range.end))) {
+        continue;
+      }
+      if (keyword.isNotEmpty &&
+          !(log.note?.toLowerCase().contains(keyword) ?? false) &&
+          !categoryNames
+              .putIfAbsent(
+                log.categoryId,
+                () => _categoryName(log).toLowerCase(),
+              )
+              .contains(keyword)) {
+        continue;
+      }
+      visible.add(log);
       if (groups.isNotEmpty && groups.last.day == day) {
         groups.last.logs.add(log);
       } else {
         groups.add((day: day, logs: <TimeLog>[log]));
       }
     }
-    // One bar with everything you can act on: filter, export, trash.
+    final localizations = MaterialLocalizations.of(context);
     final filterBar = Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
       child: Row(
         children: [
           Expanded(
             child: TextField(
-              onChanged: (value) => _query.value = value,
+              onChanged: (value) => setState(() => _query = value),
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
                 hintText: '搜索分类或备注',
@@ -70,6 +118,13 @@ class _LogsScreenState extends State<LogsScreen> {
           ),
           const SizedBox(width: 8),
           IconButton.filledTonal(
+            key: const Key('logs-filter-date'),
+            tooltip: '筛选日期',
+            onPressed: logs.isEmpty ? null : _pickDateRange,
+            icon: const Icon(Icons.date_range_rounded),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filledTonal(
             key: const Key('logs-trash'),
             tooltip: '回收站',
             onPressed: () => _showTrashSheet(context),
@@ -82,8 +137,10 @@ class _LogsScreenState extends State<LogsScreen> {
           const SizedBox(width: 8),
           IconButton.filledTonal(
             key: const Key('logs-export-csv'),
-            tooltip: '导出 CSV',
-            onPressed: logs.isEmpty ? null : () => _exportCsv(context),
+            tooltip: range == null && keyword.isEmpty ? '导出 CSV' : '导出筛选结果 CSV',
+            onPressed: visible.isEmpty
+                ? null
+                : () => _exportCsv(context, visible),
             icon: const Icon(Icons.ios_share_rounded),
           ),
         ],
@@ -106,67 +163,50 @@ class _LogsScreenState extends State<LogsScreen> {
             ),
           ),
           SliverToBoxAdapter(child: filterBar),
-          if (logs.isEmpty)
-            const SliverPadding(
-              padding: EdgeInsets.symmetric(horizontal: 20),
+          if (range != null)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
               sliver: SliverToBoxAdapter(
-                child: EmptyStateCard(
-                  icon: Icons.receipt_long_outlined,
-                  title: '暂无时间记录',
-                  description: '完成一次计时，或点右下角手动补记',
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: InputChip(
+                    label: Text(
+                      '${localizations.formatCompactDate(range.start)} – '
+                      '${localizations.formatCompactDate(range.end)}',
+                    ),
+                    onPressed: _pickDateRange,
+                    deleteButtonTooltipMessage: '清除日期筛选',
+                    onDeleted: () => setState(() => _dateRange = null),
+                  ),
                 ),
+              ),
+            ),
+          if (visible.isEmpty)
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              sliver: SliverToBoxAdapter(
+                child: logs.isEmpty
+                    ? const EmptyStateCard(
+                        icon: Icons.receipt_long_outlined,
+                        title: '暂无时间记录',
+                        description: '完成一次计时，或点右下角手动补记',
+                      )
+                    : const EmptyStateCard(
+                        icon: Icons.search_off_rounded,
+                        title: '没有匹配的记录',
+                        description: '试试更换关键词或日期范围',
+                      ),
               ),
             )
           else
-            ValueListenableBuilder<String>(
-              valueListenable: _query,
-              builder: (context, query, _) {
-                final keyword = query.trim().toLowerCase();
-                final visible = keyword.isEmpty
-                    ? groups
-                    : groups
-                          .map(
-                            (group) => (
-                              day: group.day,
-                              logs: group.logs.where((log) {
-                                final category = controller.categoryById(
-                                  log.categoryId,
-                                );
-                                final name = category == null
-                                    ? '未知分类'
-                                    : controller.categoryPath(category);
-                                return name.toLowerCase().contains(keyword) ||
-                                    (log.note?.toLowerCase().contains(
-                                          keyword,
-                                        ) ??
-                                        false);
-                              }).toList(),
-                            ),
-                          )
-                          .where((group) => group.logs.isNotEmpty)
-                          .toList();
-                if (visible.isEmpty) {
-                  return const SliverPadding(
-                    padding: EdgeInsets.symmetric(horizontal: 20),
-                    sliver: SliverToBoxAdapter(
-                      child: EmptyStateCard(
-                        icon: Icons.search_off_rounded,
-                        title: '没有匹配的记录',
-                        description: '换个关键词，或清空搜索框',
-                      ),
-                    ),
-                  );
-                }
-                return SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
-                  sliver: SliverList.separated(
-                    itemCount: visible.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 18),
-                    itemBuilder: (context, index) =>
-                        _buildDayGroup(context, visible[index]),
-                  ),
-                );
-              },
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+              sliver: SliverList.separated(
+                itemCount: groups.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 18),
+                itemBuilder: (context, index) =>
+                    _buildDayGroup(context, groups[index]),
+              ),
             ),
         ],
       ),
@@ -353,12 +393,9 @@ class _LogsScreenState extends State<LogsScreen> {
     return '$prefix${date.year}年${date.month}月${date.day}日';
   }
 
-  Future<void> _exportCsv(BuildContext context) async {
+  Future<void> _exportCsv(BuildContext context, List<TimeLog> logs) async {
     final messenger = ScaffoldMessenger.of(context);
-    final csv = buildLogsCsv(controller.logs, (log) {
-      final category = controller.categoryById(log.categoryId);
-      return category == null ? '未知分类' : controller.categoryPath(category);
-    });
+    final csv = buildLogsCsv(logs, _categoryName);
     final now = appNow();
     final exported = await createAppPlatformService().exportBackupFile(
       fileName:
@@ -368,9 +405,7 @@ class _LogsScreenState extends State<LogsScreen> {
     );
     if (!context.mounted) return;
     messenger.showSnackBar(
-      SnackBar(
-        content: Text(exported ? '已导出 ${controller.logs.length} 条记录' : '导出已取消'),
-      ),
+      SnackBar(content: Text(exported ? '已导出 ${logs.length} 条记录' : '导出已取消')),
     );
   }
 

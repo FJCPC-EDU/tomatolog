@@ -17,9 +17,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/WJMA-GIT/tomatolog/releases/latest"><strong>下载 Android / iOS / Windows / macOS 安装包</strong></a>
+  <a href="https://github.com/FJCPC-EDU/tomatolog/releases/latest"><strong>下载 Android / iOS / Windows / macOS 安装包</strong></a>
   ·
-  <a href="https://github.com/WJMA-GIT/tomatolog/releases">查看更新日志</a>
+  <a href="https://github.com/FJCPC-EDU/tomatolog/releases">查看更新日志</a>
 </p>
 
 ---
@@ -39,6 +39,8 @@ Tomatolog 不只是一个倒计时器。它把专注计时、分类管理、计�
 
 中文统计月历在每天的日期外圈显示分类用时占比：从 12 点位置顺时针按用时从大到小排列，颜色与下方分类统计一致；切换日、周、月统计时，每日外圈仍只显示当天的记录。
 
+时间日志支持按本地日期范围筛选（含首尾两天），也可叠加分类或备注关键词。CSV 导出当前结果，清除筛选后可导出全部日志。
+
 ## 数据由你掌控
 
 - **本地优先**：核心数据保存在设备本地，无需注册账号。
@@ -52,8 +54,8 @@ Tomatolog 不只是一个倒计时器。它把专注计时、分类管理、计�
 
 1. 按 [pubspec.yaml](<pubspec.yaml>) 的版本生成对应 Git 标签；
 2. 在云端构建 Android ARM64 APK、未签名 iOS IPA、Windows x64 MSIX + EXE 安装包和 macOS 未公证应用 ZIP；
-3. 根据提交记录生成更新日志；
-4. 将安装包发布到 [GitHub Releases](https://github.com/WJMA-GIT/tomatolog/releases)。
+3. 读取对应版本的中文更新日志；
+4. 将安装包发布到 [GitHub Releases](https://github.com/FJCPC-EDU/tomatolog/releases)。
 
 > 当前自动发布的 APK 面向 64 位 ARM Android 设备。
 
@@ -76,7 +78,7 @@ flutter pub get
 flutter run
 ```
 
-提交前验证：
+提交前可运行以下命令。PR 会自动执行相同的检查，发布构建也会在检查通过后开始。
 
 ```powershell
 flutter analyze

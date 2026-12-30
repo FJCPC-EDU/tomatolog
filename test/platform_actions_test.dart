@@ -1,8 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomatolog/controllers/app_controller.dart';
 import 'package:tomatolog/main.dart';
+import 'package:tomatolog/screens/logs_screen.dart';
 import 'package:tomatolog/services/app_platform_service.dart';
 import 'package:tomatolog/services/app_storage.dart';
 
@@ -52,6 +56,77 @@ void main() {
     expect(arguments['mimeType'], 'text/csv');
     expect(arguments['fileName'] as String, endsWith('.csv'));
     expect(arguments['bytes'], isA<Uint8List>());
+    controller.dispose();
+  });
+
+  testWidgets('log dates and keywords filter the list and exported CSV', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(400, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final controller = AppController(MemoryAppStorage(), AppPlatformService());
+    await controller.load();
+    for (final (end, note) in [
+      (DateTime(2024, 5, 7, 18), 'project-before'),
+      (DateTime(2024, 5, 8, 0, 30), 'project-first'),
+      (DateTime(2024, 5, 9, 23, 59), 'project-last'),
+      (DateTime(2024, 5, 9, 12), 'other-note'),
+    ]) {
+      runZoned(
+        () => controller.addManualLog(
+          categoryId: 'work',
+          minutes: 30,
+          note: note,
+        ),
+        zoneValues: {#tomatologNow: end},
+      );
+    }
+    await tester.pumpWidget(
+      MaterialApp(home: LogsScreen(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+    final search = find.byType(TextField);
+    await tester.enterText(search, '  PROJECT  ');
+    await tester.tap(find.byKey(const Key('logs-filter-date')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Switch to input'));
+    await tester.pumpAndSettle();
+    final dates = find.descendant(
+      of: find.byType(DateRangePickerDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(dates.at(0), '05/08/2024');
+    await tester.enterText(dates.at(1), '05/09/2024');
+    await tester.tap(find.text('应用'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('project-first'), findsOneWidget);
+    expect(find.text('project-last'), findsOneWidget);
+    expect(find.text('project-before'), findsNothing);
+    expect(find.text('other-note'), findsNothing);
+
+    final exportButton = find.byKey(const Key('logs-export-csv'));
+    await tester.tap(exportButton);
+    await tester.pumpAndSettle();
+    final export = calls.singleWhere(
+      (call) => call.method == 'exportBackupFile',
+    );
+    final csv = utf8.decode((export.arguments as Map)['bytes'] as Uint8List);
+    expect(csv, contains('project-first'));
+    expect(csv, contains('project-last'));
+    expect(csv, isNot(contains('project-before')));
+    expect(csv, isNot(contains('other-note')));
+    expect(find.text('已导出 2 条记录'), findsOneWidget);
+
+    await tester.enterText(search, 'absent');
+    await tester.pumpAndSettle();
+    expect(find.text('没有匹配的记录'), findsOneWidget);
+    expect(tester.widget<IconButton>(exportButton).onPressed, isNull);
+
+    await tester.enterText(search, 'project');
+    await tester.tap(find.byTooltip('清除日期筛选'));
+    await tester.pumpAndSettle();
+    expect(find.text('project-before'), findsOneWidget);
     controller.dispose();
   });
 
