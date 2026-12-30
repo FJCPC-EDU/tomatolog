@@ -18,7 +18,7 @@ permissions:
 
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('app-pr-{0}', github.event.pull_request.number) || 'app-release' }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:

@@ -54,6 +54,7 @@ class _LogsScreenState extends State<LogsScreen> {
           : null,
       helpText: '筛选日志日期',
       saveText: '应用',
+      confirmText: '应用',
     );
     if (!mounted || range == null) return;
     setState(() => _dateRange = range);

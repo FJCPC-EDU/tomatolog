@@ -65,7 +65,6 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(400, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final controller = AppController(MemoryAppStorage(), AppPlatformService());
-    addTearDown(controller.dispose);
     await controller.load();
     for (final (end, note) in [
       (DateTime(2024, 5, 7, 18), 'project-before'),
@@ -128,6 +127,7 @@ void main() {
     await tester.tap(find.byTooltip('清除日期筛选'));
     await tester.pumpAndSettle();
     expect(find.text('project-before'), findsOneWidget);
+    controller.dispose();
   });
 
   test('a failed goal reminder can be retried', () async {
