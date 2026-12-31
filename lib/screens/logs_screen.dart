@@ -20,9 +20,15 @@ class LogsScreen extends StatefulWidget {
 }
 
 class _LogsScreenState extends State<LogsScreen> {
-  String _query = '';
+  final _search = TextEditingController();
   DateTimeRange? _dateRange;
   AppController get controller => widget.controller;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   String _categoryName(TimeLog log) {
     final category = controller.categoryById(log.categoryId);
@@ -64,16 +70,17 @@ class _LogsScreenState extends State<LogsScreen> {
   Widget build(BuildContext context) {
     final logs = controller.logs;
     final range = _dateRange;
-    final keyword = _query.trim().toLowerCase();
+    final until = range == null ? null : DateUtils.addDaysToDate(range.end, 1);
+    final keyword = _search.text.trim().toLowerCase();
+    final filtering = range != null || keyword.isNotEmpty;
     final categoryNames = <String, String>{};
-    final visible = <TimeLog>[];
+    final visible = filtering ? <TimeLog>[] : logs;
+    var totalSeconds = 0;
     final groups = <({DateTime day, List<TimeLog> logs})>[];
     for (final log in logs) {
-      final day = DateUtils.dateOnly(log.startedAt.toLocal());
-      if (range != null &&
-          (day.isBefore(range.start) || day.isAfter(range.end))) {
-        continue;
-      }
+      final started = log.startedAt.toLocal();
+      if (range != null && started.isBefore(range.start)) break;
+      if (until != null && !started.isBefore(until)) continue;
       if (keyword.isNotEmpty &&
           !(log.note?.toLowerCase().contains(keyword) ?? false) &&
           !categoryNames
@@ -84,11 +91,14 @@ class _LogsScreenState extends State<LogsScreen> {
               .contains(keyword)) {
         continue;
       }
-      visible.add(log);
-      if (groups.isNotEmpty && groups.last.day == day) {
+      if (filtering) {
+        visible.add(log);
+        totalSeconds += log.actualSeconds;
+      }
+      if (groups.isNotEmpty && DateUtils.isSameDay(groups.last.day, started)) {
         groups.last.logs.add(log);
       } else {
-        groups.add((day: day, logs: <TimeLog>[log]));
+        groups.add((day: DateUtils.dateOnly(started), logs: <TimeLog>[log]));
       }
     }
     final localizations = MaterialLocalizations.of(context);
@@ -98,7 +108,8 @@ class _LogsScreenState extends State<LogsScreen> {
         children: [
           Expanded(
             child: TextField(
-              onChanged: (value) => setState(() => _query = value),
+              controller: _search,
+              onChanged: (_) => setState(() {}),
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
                 hintText: '搜索分类或备注',
@@ -137,7 +148,7 @@ class _LogsScreenState extends State<LogsScreen> {
           const SizedBox(width: 8),
           IconButton.filledTonal(
             key: const Key('logs-export-csv'),
-            tooltip: range == null && keyword.isEmpty ? '导出 CSV' : '导出筛选结果 CSV',
+            tooltip: filtering ? '导出筛选结果 CSV' : '导出 CSV',
             onPressed: visible.isEmpty
                 ? null
                 : () => _exportCsv(context, visible),
@@ -178,6 +189,29 @@ class _LogsScreenState extends State<LogsScreen> {
                     deleteButtonTooltipMessage: '清除日期筛选',
                     onDeleted: () => setState(() => _dateRange = null),
                   ),
+                ),
+              ),
+            ),
+          if (filtering)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${visible.length} 条 · ${groups.length} 天 · ${formatMinutes(totalSeconds)}',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _search.clear();
+                        _dateRange = null;
+                      }),
+                      child: const Text('清空筛选'),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -396,6 +430,7 @@ class _LogsScreenState extends State<LogsScreen> {
   Future<void> _exportCsv(BuildContext context, List<TimeLog> logs) async {
     final messenger = ScaffoldMessenger.of(context);
     final csv = buildLogsCsv(logs, _categoryName);
+    final count = logs.length;
     final now = appNow();
     final exported = await createAppPlatformService().exportBackupFile(
       fileName:
@@ -405,7 +440,7 @@ class _LogsScreenState extends State<LogsScreen> {
     );
     if (!context.mounted) return;
     messenger.showSnackBar(
-      SnackBar(content: Text(exported ? '已导出 ${logs.length} 条记录' : '导出已取消')),
+      SnackBar(content: Text(exported ? '已导出 $count 条记录' : '导出已取消')),
     );
   }
 
