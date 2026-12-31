@@ -543,8 +543,12 @@ class AppController extends ChangeNotifier {
     _restoreTimer(timerData);
   }
 
-  FocusCategory? categoryById(String id) =>
-      _categories.where((category) => category.id == id).firstOrNull;
+  FocusCategory? categoryById(String id) {
+    for (final category in _categories) {
+      if (category.id == id) return category;
+    }
+    return null;
+  }
 
   String categoryPath(FocusCategory category) {
     final names = <String>[];

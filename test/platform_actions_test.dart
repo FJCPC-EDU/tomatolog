@@ -87,6 +87,8 @@ void main() {
     await tester.pumpAndSettle();
     final search = find.byType(TextField);
     await tester.enterText(search, '  PROJECT  ');
+    await tester.pump();
+    expect(find.text('3 条 · 3 天 · 1 小时 30 分钟'), findsOneWidget);
     await tester.tap(find.byKey(const Key('logs-filter-date')));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Switch to input'));
@@ -101,6 +103,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('project-first'), findsOneWidget);
+    expect(find.text('2 条 · 2 天 · 1 小时'), findsOneWidget);
     expect(find.text('project-last'), findsOneWidget);
     expect(find.text('project-before'), findsNothing);
     expect(find.text('other-note'), findsNothing);
@@ -121,12 +124,22 @@ void main() {
     await tester.enterText(search, 'absent');
     await tester.pumpAndSettle();
     expect(find.text('没有匹配的记录'), findsOneWidget);
+    expect(find.text('0 条 · 0 天 · 0 秒'), findsOneWidget);
     expect(tester.widget<IconButton>(exportButton).onPressed, isNull);
 
+    await tester.enterText(search, '');
+    await tester.pumpAndSettle();
+    expect(find.text('3 条 · 2 天 · 1 小时 30 分钟'), findsOneWidget);
     await tester.enterText(search, 'project');
     await tester.tap(find.byTooltip('清除日期筛选'));
     await tester.pumpAndSettle();
     expect(find.text('project-before'), findsOneWidget);
+    await tester.tap(find.text('清空筛选'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+    expect(find.text('清空筛选'), findsNothing);
+    expect(find.text('other-note'), findsOneWidget);
+    expect(find.byTooltip('导出 CSV'), findsOneWidget);
     controller.dispose();
   });
 
