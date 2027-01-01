@@ -54,12 +54,15 @@ Widget categoryIconWidget(String key, {required Color color, double? size}) {
 
 double categoryIndent(int depth) => 18.0 * depth.clamp(0, 3);
 
-({int logCount, Map<String, int> secondsByCategory}) dailyFocusTotals(
-  Iterable<TimeLog> logs,
-  DateTime date,
-) {
+({
+  int logCount,
+  Map<String, int> secondsByCategory,
+  Map<String, int> focusSecondsByCategory,
+})
+dailyFocusTotals(Iterable<TimeLog> logs, DateTime date) {
   var logCount = 0;
   final secondsByCategory = <String, int>{};
+  final focusSecondsByCategory = <String, int>{};
   for (final log in logs) {
     final seconds = log.secondsOnDay(date);
     if (seconds <= 0) continue;
@@ -69,8 +72,19 @@ double categoryIndent(int depth) => 18.0 * depth.clamp(0, 3);
       (total) => total + seconds,
       ifAbsent: () => seconds,
     );
+    if (log.kind == LogKind.focus) {
+      focusSecondsByCategory.update(
+        log.categoryId,
+        (total) => total + seconds,
+        ifAbsent: () => seconds,
+      );
+    }
   }
-  return (logCount: logCount, secondsByCategory: secondsByCategory);
+  return (
+    logCount: logCount,
+    secondsByCategory: secondsByCategory,
+    focusSecondsByCategory: focusSecondsByCategory,
+  );
 }
 
 DateTime lastCalendarDate() => DateTime(appNow().year + 5, 12, 31);

@@ -381,6 +381,13 @@ void main() {
         findsNothing,
       );
       expect(tester.widget<PlanTile>(find.byType(PlanTile)).date, leap);
+      expect(tester.widget<PlanTile>(find.byType(PlanTile)).focusSeconds, 0);
+      expect(
+        tester
+            .widget<IconButton>(find.byKey(const ValueKey('plan-timer-plan')))
+            .onPressed,
+        isNull,
+      );
 
       await tester.tap(find.byTooltip('下一月'));
       await tester.pumpAndSettle();
@@ -394,6 +401,7 @@ void main() {
       expect(controller.plans.single.isCompletedOn(next), isTrue);
       expect(controller.plans.single.isCompletedOn(leap), isFalse);
       expect(controller.logs.single.startedAt, next);
+      expect(tester.widget<PlanTile>(find.byType(PlanTile)).focusSeconds, 60);
       expect(_slices(tester, _ring(next)), [(seconds: 60, color: _blue)]);
       await tester.tap(find.byTooltip('上一月'));
       await tester.pumpAndSettle();

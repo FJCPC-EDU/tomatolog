@@ -624,13 +624,14 @@ class AppController extends ChangeNotifier {
     }
     _selectedCategoryId = plan.categoryId;
     _plannedMinutes = plan.plannedMinutes;
-    _remainingSeconds = currentPhaseSeconds;
+    _countUp = false;
     _activeTimerPresetIndex = null;
     _cycleCount = 1;
     _groupCount = 1;
     _intervalMinutes = 0;
     _longIntervalMinutes = 0;
     _recordIntervals = false;
+    _remainingSeconds = currentPhaseSeconds;
     notifyListeners();
     _schedulePersist();
     return true;

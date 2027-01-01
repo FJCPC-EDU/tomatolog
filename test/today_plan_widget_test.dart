@@ -62,10 +62,12 @@ void main() {
         plannedMinutes: 125,
       );
       controller.selectTimerPreset(0);
+      controller.setCountUp(true);
       final oldPreset = controller.timerPresets.first.toJson();
       expect(controller.preparePlanTimer(controller.plans.single.id), isTrue);
       expect(controller.selectedCategoryId, 'study');
       expect(controller.plannedMinutes, 125);
+      expect(controller.countUp, isFalse);
       expect(controller.remainingSeconds, 7500);
       expect(controller.cycleCount, 1);
       expect(controller.groupCount, 1);
@@ -78,10 +80,16 @@ void main() {
       final restored = AppController(storage);
       await restored.load();
       expect(restored.plannedMinutes, 125);
+      expect(restored.countUp, isFalse);
+      expect(restored.remainingSeconds, 7500);
       controller.startTimer();
       final remaining = controller.remainingSeconds;
       controller.openPlanTimer(controller.plans.single.id);
       expect(controller.phase, TimerPhase.running);
+      expect(controller.remainingSeconds, remaining);
+      controller.toggleTimerPause();
+      expect(controller.preparePlanTimer(controller.plans.single.id), isFalse);
+      expect(controller.isPaused, isTrue);
       expect(controller.remainingSeconds, remaining);
       expect(controller.widgetTimerNavigationRevision, 1);
       controller.dispose();

@@ -38,8 +38,15 @@ class _InsightsScreenState extends State<InsightsScreen> {
     final monthEnd = DateTime(_displayedMonth.year, _displayedMonth.month + 1);
     final rangeSeconds = <String, int>{};
     final monthSeconds = <DateTime, Map<String, int>>{};
+    final planFocusSeconds = <String, int>{};
     var logCount = 0;
     for (final log in widget.controller.logs) {
+      if (log.kind == LogKind.focus) {
+        final seconds = log.secondsOnDay(_selectedDate);
+        if (seconds > 0) {
+          _addLogSeconds(planFocusSeconds, log, seconds: seconds);
+        }
+      }
       final inRange = log.secondsInRange(range.$1, range.$2);
       if (inRange > 0) {
         logCount++;
@@ -101,6 +108,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                 plan: plan,
                 controller: widget.controller,
                 date: _selectedDate,
+                focusSeconds: planFocusSeconds[plan.categoryId] ?? 0,
               ),
             ),
           ),
