@@ -17,16 +17,21 @@ class TodayScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final now = appNow();
-    final (:logCount, :secondsByCategory) = dailyFocusTotals(
-      controller.logs,
-      now,
-    );
+    final (:logCount, :secondsByCategory, :focusSecondsByCategory) =
+        dailyFocusTotals(controller.logs, now);
     final todayPlans = controller.plans
         .where((plan) => plan.occursOn(now))
         .toList();
-    // Sum stays in sync with the per-category rows below: those bars divide by
-    // this number, so a narrower focus-only total would push them past 100%.
     final total = secondsByCategory.values.fold(0, (sum, value) => sum + value);
+    final focusTotal = focusSecondsByCategory.values.fold(
+      0,
+      (sum, value) => sum + value,
+    );
+    final goalProgress = (focusTotal / (controller.dailyGoalMinutes * 60))
+        .clamp(0.0, 1.0);
+    final completedPlans = todayPlans
+        .where((plan) => plan.isCompletedOn(now))
+        .length;
     final usedCategories = controller.categories
         .where((category) => secondsByCategory.containsKey(category.id))
         .toList();
@@ -85,11 +90,16 @@ class TodayScreen extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        Text(
-                          formatMinutes(total),
-                          style: theme.textTheme.displaySmall?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            formatMinutes(focusTotal),
+                            key: const Key('today-focus-total'),
+                            style: theme.textTheme.displaySmall?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -105,10 +115,10 @@ class TodayScreen extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   _GoalRing(
-                    progress: controller.dailyGoalProgress,
-                    label: controller.dailyGoalProgress >= 1
+                    progress: goalProgress,
+                    label: goalProgress >= 1
                         ? '已达成'
-                        : '${(controller.dailyGoalProgress * 100).round()}%',
+                        : '${(goalProgress * 100).round()}%',
                   ),
                 ],
               ),
@@ -125,9 +135,7 @@ class TodayScreen extends StatelessWidget {
                   ),
                   Expanded(
                     child: _HeroStat(
-                      value:
-                          '${todayPlans.where((plan) => plan.isCompletedOn(now)).length}'
-                          '/${todayPlans.length}',
+                      value: '$completedPlans/${todayPlans.length}',
                       label: '项计划',
                     ),
                   ),
@@ -142,9 +150,7 @@ class TodayScreen extends StatelessWidget {
             Expanded(child: Text('今日计划', style: theme.textTheme.titleLarge)),
             if (todayPlans.isNotEmpty)
               Text(
-                '已完成 '
-                '${todayPlans.where((plan) => plan.isCompletedOn(now)).length}'
-                '/${todayPlans.length}',
+                '已完成 $completedPlans/${todayPlans.length}',
                 style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
               ),
           ],
@@ -160,7 +166,12 @@ class TodayScreen extends StatelessWidget {
           ...todayPlans.map(
             (plan) => Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: PlanTile(plan: plan, controller: controller, date: now),
+              child: PlanTile(
+                plan: plan,
+                controller: controller,
+                date: now,
+                focusSeconds: focusSecondsByCategory[plan.categoryId] ?? 0,
+              ),
             ),
           ),
         const SizedBox(height: 16),
@@ -262,44 +273,100 @@ class PlanTile extends StatelessWidget {
     required this.plan,
     required this.controller,
     required this.date,
+    required this.focusSeconds,
   });
 
   final DailyPlan plan;
   final AppController controller;
   final DateTime date;
+  final int focusSeconds;
 
   @override
   Widget build(BuildContext context) {
     final category = controller.categoryById(plan.categoryId);
     if (category == null) return const SizedBox.shrink();
     final completed = plan.isCompletedOn(date);
+    final progressLabel =
+        '已专注 ${formatMinutes(focusSeconds)} / 目标 ${plan.plannedMinutes} 分钟';
+    final timerUnavailable = !DateUtils.isSameDay(date, appNow())
+        ? '仅支持今日计划计时'
+        : completed
+        ? '今日已完成'
+        : category.isArchived
+        ? '分类已归档'
+        : controller.phase != TimerPhase.idle
+        ? '计时进行中'
+        : null;
     return Card(
       color: Theme.of(context).colorScheme.surfaceContainerLowest,
-      child: ListTile(
-        onTap: () => controller.setPlanCompleted(plan.id, date, !completed),
-        leading: CategoryAvatar(category: category, size: 38),
-        title: Text(
-          controller.categoryPath(category),
-          style: TextStyle(
-            decoration: completed ? TextDecoration.lineThrough : null,
+      child: Column(
+        children: [
+          ListTile(
+            onTap: () => controller.setPlanCompleted(plan.id, date, !completed),
+            leading: CategoryAvatar(category: category, size: 38),
+            title: Text(
+              controller.categoryPath(category),
+              style: TextStyle(
+                decoration: completed ? TextDecoration.lineThrough : null,
+              ),
+            ),
+            subtitle: Text('每日 ${plan.plannedMinutes} 分钟'),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Checkbox(
+                  value: completed,
+                  onChanged: (value) => controller.setPlanCompleted(
+                    plan.id,
+                    date,
+                    value ?? false,
+                  ),
+                ),
+                IconButton(
+                  tooltip: '删除计划',
+                  onPressed: () => _confirmDelete(context),
+                  icon: const Icon(Icons.delete_outline_rounded),
+                ),
+              ],
+            ),
           ),
-        ),
-        subtitle: Text('每日 ${plan.plannedMinutes} 分钟'),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Checkbox(
-              value: completed,
-              onChanged: (value) =>
-                  controller.setPlanCompleted(plan.id, date, value ?? false),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 8, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        progressLabel,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 6),
+                      LinearProgressIndicator(
+                        key: ValueKey('plan-progress-${plan.id}'),
+                        value: (focusSeconds / (plan.plannedMinutes * 60))
+                            .clamp(0.0, 1.0),
+                        semanticsLabel: '计划专注进度，$progressLabel',
+                        borderRadius: BorderRadius.circular(8),
+                        color: Color(category.colorValue),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filledTonal(
+                  key: ValueKey('plan-timer-${plan.id}'),
+                  tooltip: timerUnavailable ?? '按计划计时',
+                  onPressed: timerUnavailable == null
+                      ? () => controller.openPlanTimer(plan.id)
+                      : null,
+                  icon: const Icon(Icons.play_arrow_rounded),
+                ),
+              ],
             ),
-            IconButton(
-              tooltip: '删除计划',
-              onPressed: () => _confirmDelete(context),
-              icon: const Icon(Icons.delete_outline_rounded),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
