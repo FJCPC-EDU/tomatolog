@@ -16,11 +16,14 @@ String buildLogsCsv(
   for (final log in sorted) {
     final start = log.startedAt.toLocal();
     final end = log.endedAt.toLocal();
+    final startDate = _csvDate(start);
+    final endDate = _csvDate(end);
     buffer.writeln(
       [
-        '${start.year}-${twoDigits(start.month)}-${twoDigits(start.day)}',
+        startDate,
         '${twoDigits(start.hour)}:${twoDigits(start.minute)}',
-        '${twoDigits(end.hour)}:${twoDigits(end.minute)}',
+        '${startDate == endDate ? '' : '$endDate '}'
+            '${twoDigits(end.hour)}:${twoDigits(end.minute)}',
         (log.actualSeconds / 60).toStringAsFixed(1),
         categoryName(log),
         logStatusLabel(log.status),
@@ -31,11 +34,14 @@ String buildLogsCsv(
   return buffer.toString();
 }
 
+String _csvDate(DateTime date) =>
+    '${date.year}-${twoDigits(date.month)}-${twoDigits(date.day)}';
+
 /// Quoted when needed, and prefixed with a quote mark when it starts with a
 /// character Excel would treat as a formula.
 String _csvCell(String value) {
   var cell = value;
-  if (cell.isNotEmpty && '=+-@'.contains(cell[0])) {
+  if (RegExp(r'^[\s\uFEFF]*[=+@-]').hasMatch(cell)) {
     cell = "'$cell";
   }
   return cell.contains(RegExp(r'[",\r\n]'))

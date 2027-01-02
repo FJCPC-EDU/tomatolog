@@ -390,9 +390,10 @@ class _LogsScreenState extends State<LogsScreen> {
                           child: Text(
                             '${twoDigits(startedAt.hour)}:'
                             '${twoDigits(startedAt.minute)}–'
+                            '${DateUtils.isSameDay(startedAt, endedAt) ? '' : '${endedAt.year}/${endedAt.month}/${endedAt.day} '}'
                             '${twoDigits(endedAt.hour)}:'
                             '${twoDigits(endedAt.minute)}',
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: muted,
                           ),
@@ -585,7 +586,10 @@ class _LogsScreenState extends State<LogsScreen> {
     }
     final minutesController = TextEditingController(text: '25');
     final noteController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
     var categoryId = controller.selectedCategoryId ?? activeCategories.first.id;
+    var endedAt = appNow().toLocal();
+    String? error;
 
     final shouldSave = await showDialog<bool>(
       context: context,
@@ -593,42 +597,147 @@ class _LogsScreenState extends State<LogsScreen> {
         controllers: [minutesController, noteController],
         child: StatefulBuilder(
           builder: (context, setDialogState) {
+            final localizations = MaterialLocalizations.of(context);
+            final minutes = int.tryParse(minutesController.text.trim());
+            final startedAt =
+                minutes != null &&
+                    minutes > 0 &&
+                    minutes <= AppController.maxMinutes
+                ? endedAt.subtract(Duration(minutes: minutes))
+                : null;
             return AlertDialog(
               title: const Text('补记时间'),
               content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DropdownButtonFormField<String>(
-                      initialValue: categoryId,
-                      decoration: const InputDecoration(labelText: '分类'),
-                      items: controller.activeCategories
-                          .map(
-                            (category) => DropdownMenuItem(
-                              value: category.id,
-                              child: Text(controller.categoryPath(category)),
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DropdownButtonFormField<String>(
+                        initialValue: categoryId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: '分类'),
+                        items: activeCategories
+                            .map(
+                              (category) => DropdownMenuItem(
+                                value: category.id,
+                                child: Text(
+                                  controller.categoryPath(category),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setDialogState(() {
+                              categoryId = value;
+                              error = null;
+                            });
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        key: const Key('manual-log-minutes'),
+                        controller: minutesController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: '时长（分钟）'),
+                        onChanged: (_) => setDialogState(() {}),
+                        validator: (value) {
+                          final minutes = int.tryParse(value?.trim() ?? '');
+                          return minutes == null ||
+                                  minutes <= 0 ||
+                                  minutes > AppController.maxMinutes
+                              ? '请输入 1–1440 分钟'
+                              : null;
+                        },
+                      ),
+                      ListTile(
+                        key: const Key('manual-log-date'),
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('结束日期'),
+                        subtitle: Text(
+                          localizations.formatCompactDate(endedAt),
+                        ),
+                        trailing: const Icon(Icons.calendar_today_rounded),
+                        onTap: () async {
+                          final now = appNow().toLocal();
+                          final date = await showDatePicker(
+                            context: context,
+                            initialDate: endedAt.isAfter(now) ? now : endedAt,
+                            firstDate: DateTime(1970),
+                            lastDate: now,
+                            currentDate: now,
+                            helpText: '选择结束日期',
+                          );
+                          if (!context.mounted || date == null) return;
+                          setDialogState(() {
+                            endedAt = DateTime(
+                              date.year,
+                              date.month,
+                              date.day,
+                              endedAt.hour,
+                              endedAt.minute,
+                            );
+                            error = null;
+                          });
+                        },
+                      ),
+                      ListTile(
+                        key: const Key('manual-log-time'),
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('结束时间'),
+                        subtitle: Text(
+                          '${twoDigits(endedAt.hour)}:${twoDigits(endedAt.minute)}',
+                        ),
+                        trailing: const Icon(Icons.schedule_rounded),
+                        onTap: () async {
+                          final time = await showTimePicker(
+                            context: context,
+                            initialTime: TimeOfDay.fromDateTime(endedAt),
+                            helpText: '选择结束时间',
+                          );
+                          if (!context.mounted || time == null) return;
+                          setDialogState(() {
+                            endedAt = DateTime(
+                              endedAt.year,
+                              endedAt.month,
+                              endedAt.day,
+                              time.hour,
+                              time.minute,
+                            );
+                            error = null;
+                          });
+                        },
+                      ),
+                      if (startedAt != null)
+                        Text(
+                          '记录时段：${localizations.formatCompactDate(startedAt)} '
+                          '${twoDigits(startedAt.hour)}:${twoDigits(startedAt.minute)} – '
+                          '${localizations.formatCompactDate(endedAt)} '
+                          '${twoDigits(endedAt.hour)}:${twoDigits(endedAt.minute)}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: noteController,
+                        maxLength: 80,
+                        decoration: const InputDecoration(labelText: '备注（可选）'),
+                      ),
+                      if (error != null)
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            error!,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
                             ),
-                          )
-                          .toList(),
-                      onChanged: (value) {
-                        if (value != null) {
-                          setDialogState(() => categoryId = value);
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: minutesController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: '时长（分钟）'),
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: noteController,
-                      maxLength: 80,
-                      decoration: const InputDecoration(labelText: '备注（可选）'),
-                    ),
-                  ],
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
               actions: [
@@ -638,13 +747,18 @@ class _LogsScreenState extends State<LogsScreen> {
                 ),
                 FilledButton(
                   onPressed: () {
-                    final minutes = int.tryParse(minutesController.text);
-                    if (minutes == null ||
-                        minutes <= 0 ||
-                        minutes > AppController.maxMinutes) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('请输入 1–1440 分钟')),
-                      );
+                    if (!formKey.currentState!.validate()) return;
+                    if (endedAt.isAfter(appNow())) {
+                      setDialogState(() => error = '结束时间不能晚于当前时间');
+                      return;
+                    }
+                    if (!controller.addManualLog(
+                      categoryId: categoryId,
+                      minutes: int.parse(minutesController.text.trim()),
+                      note: noteController.text,
+                      endedAt: endedAt,
+                    )) {
+                      setDialogState(() => error = '分类已归档或删除，请取消后重新选择');
                       return;
                     }
                     Navigator.pop(context, true);
@@ -658,12 +772,10 @@ class _LogsScreenState extends State<LogsScreen> {
       ),
     );
 
-    if (shouldSave == true) {
-      controller.addManualLog(
-        categoryId: categoryId,
-        minutes: int.parse(minutesController.text),
-        note: noteController.text,
-      );
+    if (shouldSave == true && context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('已补记，可在对应日期查看记录')));
     }
   }
 

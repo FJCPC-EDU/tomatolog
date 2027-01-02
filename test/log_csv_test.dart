@@ -48,4 +48,37 @@ void main() {
     ], (_) => '工作');
     expect(csv.trim().split('\n').last.endsWith(',已完成,'), isTrue);
   });
+
+  test(
+    'cross-year sessions include the end date without changing same-day rows',
+    () {
+      final csv = buildLogsCsv([
+        log(
+          id: 'midnight',
+          startedAt: DateTime(2024, 12, 31, 23, 50),
+          actualSeconds: 1800,
+        ),
+      ], (_) => '工作');
+      expect(csv, contains('2024-12-31,23:50,2025-01-01 00:20,30.0'));
+    },
+  );
+
+  test(
+    'formula-like category names and notes are escaped after whitespace',
+    () {
+      for (final prefix in ['', ' ', '\t', '\r', '\n', '\uFEFF']) {
+        for (final operator in ['=', '+', '-', '@']) {
+          final input = '$prefix${operator}1';
+          final csv = buildLogsCsv([
+            log(id: 'safe', startedAt: DateTime(2024), note: input),
+          ], (_) => input);
+          expect(
+            csv,
+            contains("'$input"),
+            reason: 'Unescaped CSV formula prefix',
+          );
+        }
+      }
+    },
+  );
 }
