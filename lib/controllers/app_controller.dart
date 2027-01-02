@@ -493,7 +493,6 @@ class AppController extends ChangeNotifier {
     _plans.removeWhere((plan) => !categoryIds.contains(plan.categoryId));
     _logs.sort((a, b) => b.startedAt.compareTo(a.startedAt));
     _plans.sort((a, b) => a.startDate.compareTo(b.startDate));
-    _rememberExistingIds();
 
     final timerData = (data['timer'] as Map?)?.cast<String, Object?>();
     _timerPresets
@@ -529,6 +528,7 @@ class AppController extends ChangeNotifier {
         ? storedReminderWeek
         : null;
     _parseTrash(data['trash']);
+    _rememberExistingIds();
     _cycleCount = _validCycleCount(data['cycleCount']);
     _groupCount = _validGroupCount(data['groupCount']);
     _intervalMinutes = cycleCount == 1
@@ -1087,25 +1087,28 @@ class AppController extends ChangeNotifier {
     return true;
   }
 
-  void addManualLog({
+  /// Adds focus ending at [endedAt] (now by default); rejects invalid input.
+  bool addManualLog({
     required String categoryId,
     required int minutes,
     String? note,
+    DateTime? endedAt,
   }) {
     final category = categoryById(categoryId);
     if (category == null ||
         category.isArchived ||
         minutes <= 0 ||
         minutes > maxMinutes) {
-      return;
+      return false;
     }
     final now = appNow();
-    final startedAt = now.subtract(Duration(minutes: minutes));
+    final end = endedAt?.toLocal() ?? now;
+    if (end.isAfter(now)) return false;
     final log = TimeLog(
       id: _newId(),
       categoryId: categoryId,
-      startedAt: startedAt,
-      endedAt: now,
+      startedAt: end.subtract(Duration(minutes: minutes)),
+      endedAt: end,
       plannedSeconds: minutes * 60,
       actualSeconds: minutes * 60,
       status: LogStatus.manuallyAdded,
@@ -1115,6 +1118,7 @@ class AppController extends ChangeNotifier {
     _syncPlanCompletionsFor(log);
     notifyListeners();
     _schedulePersist();
+    return true;
   }
 
   void _insertLog(TimeLog log) {
@@ -1905,6 +1909,7 @@ class AppController extends ChangeNotifier {
     final ids = [
       ..._categories.map((category) => category.id),
       ..._logs.map((log) => log.id),
+      ..._trash.map((log) => log.id),
       ..._plans.map((plan) => plan.id),
     ];
     for (final id in ids) {
@@ -1962,15 +1967,15 @@ class AppController extends ChangeNotifier {
   }
 
   void _parseTrash(Object? value) {
-    if (value is! List) return;
+    if (value is! List || value.isEmpty) return;
     final categoryIds = _categories.map((category) => category.id).toSet();
+    final knownIds = _logs.map((log) => log.id).toSet();
     for (final item in value) {
       if (item is! Map) continue;
       try {
         final log = TimeLog.fromJson(item.cast<String, Object?>());
-        if (_logs.any((existing) => existing.id == log.id)) continue;
-        if (_trash.any((existing) => existing.id == log.id)) continue;
         if (!categoryIds.contains(log.categoryId)) continue;
+        if (!knownIds.add(log.id)) continue;
         _trash.add(log);
       } on Object catch (error) {
         debugPrint('Skipped invalid trashed log: $error');
